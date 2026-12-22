@@ -1,0 +1,275 @@
+import * as THREE from 'three';
+import { resolveCircleAABBs, type AABB } from '../utils/collision';
+
+/**
+ * Elliot Alderson playable character controller.
+ * Features faithful retro-realistic low-poly black-hoodie silhouette
+ * with articulated procedural Idle / Walk / Run cycles.
+ * (Drop-in Mixamo GLB AnimationMixer can replace buildElliotMesh directly.)
+ */
+export class PlayerController {
+  readonly group = new THREE.Group();
+  readonly radius = 0.35;
+  readonly height = 1.75;
+
+  velocity = new THREE.Vector3();
+  currentSpeed = 0;
+  isRunning = false;
+
+  private readonly walkSpeed = 2.6;
+  private readonly runSpeed = 4.4;
+  private modelYaw = Math.PI;
+  private animPhase = 0;
+  private breatheTime = 0;
+
+  // Articulated rig pivots
+  private bodyPivot = new THREE.Group();
+  private headPivot = new THREE.Group();
+  private leftArmPivot = new THREE.Group();
+  private rightArmPivot = new THREE.Group();
+  private leftLegPivot = new THREE.Group();
+  private rightLegPivot = new THREE.Group();
+
+  constructor() {
+    this.group.name = 'char_elliot';
+    this.buildElliotMesh();
+  }
+
+  private buildElliotMesh(): void {
+    const hoodieMat = new THREE.MeshStandardMaterial({
+      color: 0x16181c,
+      roughness: 0.88,
+      metalness: 0.04,
+    });
+    const hoodieTrimMat = new THREE.MeshStandardMaterial({
+      color: 0x22262c,
+      roughness: 0.82,
+    });
+    const pantsMat = new THREE.MeshStandardMaterial({
+      color: 0x1b1e24,
+      roughness: 0.9,
+    });
+    const shoeMat = new THREE.MeshStandardMaterial({
+      color: 0x0e1013,
+      roughness: 0.72,
+    });
+    const skinMat = new THREE.MeshStandardMaterial({
+      color: 0xcab0a0,
+      roughness: 0.78,
+    });
+    const hairMat = new THREE.MeshStandardMaterial({
+      color: 0x1c1714,
+      roughness: 0.92,
+    });
+
+    this.bodyPivot.position.y = 0.9;
+    this.group.add(this.bodyPivot);
+
+    // Torso (slim black zip-up hoodie)
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.56, 0.22), hoodieMat);
+    torso.position.y = 0.28;
+    torso.castShadow = true;
+    torso.receiveShadow = true;
+    this.bodyPivot.add(torso);
+
+    // Subtle front zipper strip
+    const zip = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.54, 0.01), hoodieTrimMat);
+    zip.position.set(0, 0.28, 0.112);
+    this.bodyPivot.add(zip);
+
+    // Hood collar & draped hood at back
+    const collar = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.09, 0.24), hoodieTrimMat);
+    collar.position.set(0, 0.58, -0.02);
+    collar.castShadow = true;
+    this.bodyPivot.add(collar);
+
+    const hoodBack = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.18, 0.11), hoodieMat);
+    hoodBack.position.set(0, 0.55, -0.14);
+    hoodBack.rotation.x = 0.25;
+    this.bodyPivot.add(hoodBack);
+
+    // Head
+    this.headPivot.position.set(0, 0.62, 0.01);
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.06, 0.08, 8), skinMat);
+    neck.position.y = 0.02;
+    this.headPivot.add(neck);
+
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.23, 0.21), skinMat);
+    head.position.y = 0.15;
+    head.castShadow = true;
+    this.headPivot.add(head);
+
+    // Short dark hair cap
+    const hairTop = new THREE.Mesh(new THREE.BoxGeometry(0.215, 0.09, 0.225), hairMat);
+    hairTop.position.set(0, 0.24, -0.01);
+    this.headPivot.add(hairTop);
+    const hairBack = new THREE.Mesh(new THREE.BoxGeometry(0.212, 0.16, 0.06), hairMat);
+    hairBack.position.set(0, 0.16, -0.09);
+    this.headPivot.add(hairBack);
+    this.bodyPivot.add(this.headPivot);
+
+    // Arms
+    this.leftArmPivot.position.set(-0.245, 0.51, 0);
+    this.rightArmPivot.position.set(0.245, 0.51, 0);
+    const buildArm = (pivot: THREE.Group): void => {
+      const sleeve = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.52, 0.12), hoodieMat);
+      sleeve.position.y = -0.24;
+      sleeve.castShadow = true;
+      pivot.add(sleeve);
+      const cuff = new THREE.Mesh(new THREE.BoxGeometry(0.114, 0.05, 0.124), hoodieTrimMat);
+      cuff.position.y = -0.49;
+      pivot.add(cuff);
+      const hand = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.08, 0.06), skinMat);
+      hand.position.y = -0.54;
+      pivot.add(hand);
+    };
+    buildArm(this.leftArmPivot);
+    buildArm(this.rightArmPivot);
+    this.bodyPivot.add(this.leftArmPivot, this.rightArmPivot);
+
+    // Legs
+    this.leftLegPivot.position.set(-0.105, 0.89, 0);
+    this.rightLegPivot.position.set(0.105, 0.89, 0);
+    const buildLeg = (pivot: THREE.Group): void => {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.145, 0.78, 0.16), pantsMat);
+      leg.position.y = -0.39;
+      leg.castShadow = true;
+      leg.receiveShadow = true;
+      pivot.add(leg);
+      const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.1, 0.25), shoeMat);
+      shoe.position.set(0, -0.84, 0.04);
+      shoe.castShadow = true;
+      pivot.add(shoe);
+    };
+    buildLeg(this.leftLegPivot);
+    buildLeg(this.rightLegPivot);
+    this.group.add(this.leftLegPivot, this.rightLegPivot);
+  }
+
+  /**
+   * Build a dark unlit silhouette clone for Act II street moment.
+   */
+  static createSilhouetteClone(): THREE.Group {
+    const clone = new THREE.Group();
+    const darkMat = new THREE.MeshBasicMaterial({ color: 0x05070a });
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.62, 0.24), darkMat);
+    torso.position.y = 1.2;
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.28, 0.26), darkMat);
+    head.position.y = 1.66;
+    const legs = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.9, 0.2), darkMat);
+    legs.position.y = 0.45;
+    clone.add(legs, torso, head);
+    return clone;
+  }
+
+  setPosition(x: number, y: number, z: number, yaw?: number): void {
+    this.group.position.set(x, y, z);
+    if (yaw !== undefined) {
+      this.modelYaw = yaw;
+      this.group.rotation.y = yaw;
+    }
+    this.stopImmediately();
+  }
+
+  stopImmediately(): void {
+    this.velocity.set(0, 0, 0);
+    this.currentSpeed = 0;
+    this.isRunning = false;
+  }
+
+  update(
+    dt: number,
+    moveInput: { x: number; z: number; run: boolean },
+    cameraForwardXZ: THREE.Vector3,
+    cameraRightXZ: THREE.Vector3,
+    colliders: readonly AABB[],
+  ): void {
+    const hasInput = Math.abs(moveInput.x) > 0.01 || Math.abs(moveInput.z) > 0.01;
+    this.isRunning = hasInput && moveInput.run;
+    const maxSpeed = this.isRunning ? this.runSpeed : this.walkSpeed;
+
+    const targetVel = new THREE.Vector3();
+    if (hasInput) {
+      targetVel
+        .addScaledVector(cameraForwardXZ, moveInput.z)
+        .addScaledVector(cameraRightXZ, moveInput.x);
+      if (targetVel.lengthSq() > 1) targetVel.normalize();
+      targetVel.multiplyScalar(maxSpeed);
+    }
+
+    // Smooth accel/decel (lerp factor ~10/s)
+    const smooth = Math.min(1, dt * 10);
+    this.velocity.x += (targetVel.x - this.velocity.x) * smooth;
+    this.velocity.z += (targetVel.z - this.velocity.z) * smooth;
+
+    const nx = this.group.position.x + this.velocity.x * dt;
+    const nz = this.group.position.z + this.velocity.z * dt;
+    const resolved = resolveCircleAABBs(
+      nx,
+      nz,
+      this.group.position.y,
+      this.height,
+      this.radius,
+      colliders,
+    );
+    this.group.position.x = resolved.x;
+    this.group.position.z = resolved.z;
+
+    this.currentSpeed = Math.hypot(this.velocity.x, this.velocity.z);
+
+    // Smoothly orient character model along velocity direction (+Z is front of Elliot mesh)
+    if (this.currentSpeed > 0.18) {
+      const targetYaw = Math.atan2(this.velocity.x, this.velocity.z);
+      let diff = targetYaw - this.modelYaw;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      this.modelYaw += diff * Math.min(1, dt * 12);
+      this.group.rotation.y = this.modelYaw;
+    }
+
+    this.updateAnimation(dt);
+  }
+
+  private updateAnimation(dt: number): void {
+    this.breatheTime += dt;
+
+    if (this.currentSpeed < 0.15) {
+      // Idle subtle breathing
+      const b = Math.sin(this.breatheTime * 1.9);
+      this.bodyPivot.position.y = 0.9 + b * 0.009;
+      this.bodyPivot.rotation.x *= 1 - Math.min(1, dt * 8);
+      this.headPivot.rotation.x = b * 0.025;
+      this.leftArmPivot.rotation.x *= 1 - Math.min(1, dt * 10);
+      this.rightArmPivot.rotation.x *= 1 - Math.min(1, dt * 10);
+      this.leftLegPivot.rotation.x *= 1 - Math.min(1, dt * 10);
+      this.rightLegPivot.rotation.x *= 1 - Math.min(1, dt * 10);
+      this.leftArmPivot.rotation.z = -0.05;
+      this.rightArmPivot.rotation.z = 0.05;
+      return;
+    }
+
+    // Walk (0.15-3.2) / Run (>3.2)
+    const freq = this.currentSpeed > 3.2 ? 11.2 : 6.4 * (this.currentSpeed / this.walkSpeed);
+    const legAmp = this.currentSpeed > 3.2 ? 0.62 : 0.36;
+    const armAmp = this.currentSpeed > 3.2 ? 0.56 : 0.28;
+    const lean = this.currentSpeed > 3.2 ? 0.14 : 0.03;
+
+    this.animPhase += dt * freq;
+    const s = Math.sin(this.animPhase);
+
+    this.bodyPivot.position.y = 0.9 + Math.abs(Math.cos(this.animPhase)) * (this.currentSpeed > 3.2 ? 0.032 : 0.015);
+    this.bodyPivot.rotation.x += (lean - this.bodyPivot.rotation.x) * Math.min(1, dt * 10);
+    this.headPivot.rotation.x = -lean * 0.5;
+
+    this.leftLegPivot.rotation.x = s * legAmp;
+    this.rightLegPivot.rotation.x = -s * legAmp;
+    this.leftArmPivot.rotation.x = -s * armAmp;
+    this.rightArmPivot.rotation.x = s * armAmp;
+    this.leftArmPivot.rotation.z = -0.07;
+    this.rightArmPivot.rotation.z = 0.07;
+  }
+
+  getPosition(): THREE.Vector3 {
+    return this.group.position;
+  }
+}
