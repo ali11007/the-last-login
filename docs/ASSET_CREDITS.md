@@ -4,11 +4,13 @@ This file tracks the source, license, and attribution status of every asset used
 
 ## External Assets
 
-No third-party external `.glb`, image, font, or audio files are currently bundled in this build.
+| Asset ID | File | Source / Origin | License | Notes |
+|---|---|---|---|---|
+| `char_elliot` | `public/assets/models/char_elliot.glb` | Derived from user-provided `Casual_Hoodie.gltf` (likely Quaternius *Ultimate Animated Character Pack* — **please verify exact source URL & license**) | Verify (CC0 if Quaternius) | Recolored to Elliot's black hoodie palette, trimmed to `Idle` / `Walk` / `Run` / `Interact`, packed to binary `.glb` (`857.9 KB`, `6,206` tris). |
 
 ## Procedural / First-Party Assets
 
-All geometry, animations, surface textures, and 2D narrative graphics currently shipped are generated procedurally in TypeScript / HTML5 Canvas as part of the project source code:
+All other geometry, animations, surface textures, and 2D narrative graphics currently shipped are generated procedurally in TypeScript / HTML5 Canvas as part of the project source code:
 
 | Asset Group | Location | License | Notes |
 |---|---|---|---|
@@ -21,7 +23,3 @@ All geometry, animations, surface textures, and 2D narrative graphics currently 
 
 - Audio files bundled: **0**
 - Audio APIs or dependencies: **0**
-
-## Drop-In GLB Replacement Policy
-
-When adding external CC0 or CC-BY `.glb` assets under `public/assets/models/` (such as a Mixamo-rigged Elliot model), verify the license, record source URL, author, license type, and any required attribution here and in `docs/ASSET_LIST.md`.

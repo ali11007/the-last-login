@@ -387,7 +387,9 @@ export class GameEngine {
           this.state,
         );
         if (this.input.consumeInteract()) {
-          this.interaction.interact(this.state);
+          if (this.interaction.interact(this.state)) {
+            this.player.triggerInteract();
+          }
         }
 
         // Progressive Hint [H]

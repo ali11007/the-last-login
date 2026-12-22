@@ -3,7 +3,7 @@ import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { normalizeModelToHeight } from '../graphics/AssetLoader';
 import { resolveCircleAABBs, type AABB } from '../utils/collision';
 
-type LocomotionState = 'idle' | 'walk' | 'run';
+type LocomotionState = 'idle' | 'walk' | 'run' | 'interact';
 
 /**
  * Elliot Alderson playable character controller.
@@ -40,6 +40,7 @@ export class PlayerController {
   private mixer: THREE.AnimationMixer | null = null;
   private actions: Partial<Record<LocomotionState, THREE.AnimationAction>> = {};
   private activeActionKey: LocomotionState | null = null;
+  private interactTimer = 0;
 
   constructor() {
     this.group.name = 'char_elliot';
@@ -187,15 +188,31 @@ export class PlayerController {
     const idleClip = findClip('idle') ?? allClips[0];
     const walkClip = findClip('walk');
     const runClip = findClip('run') ?? findClip('jog');
+    const interactClip = findClip('interact');
 
     if (idleClip) this.actions.idle = this.mixer.clipAction(idleClip);
     if (walkClip) this.actions.walk = this.mixer.clipAction(walkClip);
     if (runClip) this.actions.run = this.mixer.clipAction(runClip);
+    if (interactClip) {
+      const action = this.mixer.clipAction(interactClip);
+      action.setLoop(THREE.LoopOnce, 1);
+      action.clampWhenFinished = false;
+      this.actions.interact = action;
+    }
 
     if (this.actions.idle) {
       this.actions.idle.play();
       this.activeActionKey = 'idle';
     }
+  }
+
+  triggerInteract(): void {
+    if (!this.actions.interact || !this.mixer) return;
+    this.interactTimer = Math.min(1.0, this.actions.interact.getClip().duration);
+    const prev = this.activeActionKey ? this.actions[this.activeActionKey] : undefined;
+    this.actions.interact.reset().fadeIn(0.12).play();
+    prev?.fadeOut(0.12);
+    this.activeActionKey = 'interact';
   }
 
   /**
@@ -284,6 +301,13 @@ export class PlayerController {
 
   private updateAnimation(dt: number): void {
     if (this.mixer && this.gltfRoot) {
+      if (this.interactTimer > 0 && this.currentSpeed < 0.2) {
+        this.interactTimer = Math.max(0, this.interactTimer - dt);
+        this.mixer.update(dt);
+        return;
+      }
+      this.interactTimer = 0;
+
       const desired: LocomotionState =
         this.currentSpeed < 0.15
           ? 'idle'
