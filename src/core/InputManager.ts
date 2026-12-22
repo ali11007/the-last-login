@@ -41,17 +41,28 @@ export class InputManager {
       target !== null &&
       (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
 
+    if (e.repeat && (code === 'KeyE' || code === 'Escape' || code === 'KeyH')) {
+      return;
+    }
+
     if (code === 'Escape') {
+      e.preventDefault();
       this.onEscapeCb?.();
       return;
     }
 
     if (!isTyping) {
+      if (this.onKeyDownCb) {
+        this.onKeyDownCb(e);
+        if (e.defaultPrevented) {
+          this.justPressed.delete(code);
+          return;
+        }
+      }
       if (!this.keys.has(code)) {
         this.justPressed.set(code, performance.now());
       }
       this.keys.add(code);
-      this.onKeyDownCb?.(e);
     }
   };
 
@@ -151,6 +162,11 @@ export class InputManager {
     this.mouseDeltaX = 0;
     this.mouseDeltaY = 0;
     return { dx, dy };
+  }
+
+  markInteractUsed(): void {
+    this.lastInteractTime = performance.now();
+    this.justPressed.delete('KeyE');
   }
 
   consumeInteract(): boolean {

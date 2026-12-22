@@ -40,6 +40,9 @@ export class GameEngine {
 
   // Elevator vibration flag
   private elevatorActive = false;
+  // Pointer-lock guard to prevent programmatic unlocks or clue dismissal from opening Pause
+  private expectedPointerUnlock = false;
+  private clueDismissGuardUntil = 0;
 
   constructor(canvas: HTMLCanvasElement, uiRoot: HTMLElement) {
     this.renderer = new THREE.WebGLRenderer({
@@ -103,14 +106,25 @@ export class GameEngine {
     this.input = new InputManager(canvas, {
       onPointerLockChange: (locked) => {
         this.bus.emit('pointerlock:changed', { locked });
+        if (locked) {
+          this.expectedPointerUnlock = false;
+          return;
+        }
+        if (this.expectedPointerUnlock) {
+          this.expectedPointerUnlock = false;
+          return;
+        }
+        if (performance.now() < this.clueDismissGuardUntil) {
+          return;
+        }
         // Dropping pointer lock during active exploration opens Pause cleanly
-        if (!locked && this.state.mode === 'EXPLORING' && !this.ui.clueCard.isOpen) {
+        if (this.state.mode === 'EXPLORING' && !this.ui.clueCard.isOpen) {
           this.setMode('PAUSED');
         }
       },
       onEscape: () => this.handleEscape(),
       onKeyDown: (e) => {
-        if (this.state.mode === 'EXPLORING' && this.ui.clueCard.isOpen && e.code === 'KeyE') {
+        if (this.ui.clueCard.isOpen && (e.code === 'KeyE' || e.code === 'Space' || e.code === 'Enter')) {
           e.preventDefault();
           this.ui.clueCard.hide();
         }
@@ -128,7 +142,11 @@ export class GameEngine {
         }
       },
       onClueClosed: () => {
+        this.clueDismissGuardUntil = performance.now() + 350;
+        this.input.clearKeys();
+        this.input.markInteractUsed();
         if (this.state.mode === 'EXPLORING') {
+          this.input.setMovementEnabled(true);
           this.input.requestPointerLock();
         }
       },
@@ -164,8 +182,12 @@ export class GameEngine {
     this.bus.on('clue:card', (p) => {
       if (p) {
         this.player.stopImmediately();
-        this.input.exitPointerLock();
+        this.input.clearKeys();
         this.input.setMovementEnabled(false);
+        if (this.input.pointerLocked) {
+          this.expectedPointerUnlock = true;
+          this.input.exitPointerLock();
+        }
       }
     });
 
@@ -174,9 +196,16 @@ export class GameEngine {
     this.setMode('TITLE');
 
     window.addEventListener('resize', this.handleResize);
+    canvas.addEventListener('mousedown', this.handleCanvasClick);
     this.lastTime = performance.now();
     this.loop(this.lastTime);
   }
+
+  private handleCanvasClick = (): void => {
+    if (this.state.mode === 'EXPLORING' && !this.ui.clueCard.isOpen && !this.input.pointerLocked) {
+      this.input.requestPointerLock();
+    }
+  };
 
   private handleResize = (): void => {
     const w = window.innerWidth;
@@ -198,7 +227,10 @@ export class GameEngine {
       this.input.setMovementEnabled(false);
       this.player.stopImmediately();
       this.interaction.clear();
-      this.input.exitPointerLock();
+      if (this.input.pointerLocked) {
+        this.expectedPointerUnlock = true;
+        this.input.exitPointerLock();
+      }
     }
 
     if (next === 'TERMINAL') {
@@ -391,6 +423,7 @@ export class GameEngine {
     cancelAnimationFrame(this.rafId);
     this.clearEndingTimers();
     window.removeEventListener('resize', this.handleResize);
+    this.renderer.domElement.removeEventListener('mousedown', this.handleCanvasClick);
     this.input.dispose();
     this.sceneManager.disposeCurrent();
     this.renderer.dispose();
