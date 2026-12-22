@@ -9,6 +9,7 @@ import {
   type ToneProfile,
 } from './GameState';
 import { InputManager } from './InputManager';
+import { AssetLoader } from '../graphics/AssetLoader';
 import { CameraRig } from '../graphics/CameraRig';
 import { SceneManager } from '../graphics/SceneManager';
 import { PlayerController } from '../entities/PlayerController';
@@ -24,6 +25,7 @@ export class GameEngine {
   private bus = new EventBus();
   private state: GameState = createInitialGameState();
   private input: InputManager;
+  private assetLoader = new AssetLoader();
   private cameraRig: CameraRig;
   private player = new PlayerController();
   private sceneManager: SceneManager;
@@ -69,7 +71,7 @@ export class GameEngine {
       },
     });
 
-    this.sceneManager = new SceneManager(this.bus, {
+    this.sceneManager = new SceneManager(this.bus, this.assetLoader, {
       onMount: (scene) => {
         // Ensure persistent Elliot model sits inside active scene graph
         if (this.player.group.parent) {
@@ -195,10 +197,25 @@ export class GameEngine {
     this.sceneManager.mount('scene_apartment', this.state);
     this.setMode('TITLE');
 
+    // Asynchronously load any installed optional GLBs listed in public/assets/models/manifest.json
+    void this.initOptionalGLTFs();
+
     window.addEventListener('resize', this.handleResize);
     canvas.addEventListener('mousedown', this.handleCanvasClick);
     this.lastTime = performance.now();
     this.loop(this.lastTime);
+  }
+
+  private async initOptionalGLTFs(): Promise<void> {
+    await this.assetLoader.init();
+    const elliotBundle = await this.assetLoader.loadElliotBundle();
+    if (this.disposed) return;
+    if (elliotBundle) {
+      this.player.attachGLTFModel(elliotBundle.gltf, elliotBundle.extraClips);
+    }
+    await this.assetLoader.preloadSceneAssets(this.state.activeScene);
+    if (this.disposed) return;
+    this.sceneManager.applyLoadedAssetsToActive();
   }
 
   private handleCanvasClick = (): void => {
@@ -426,6 +443,7 @@ export class GameEngine {
     this.renderer.domElement.removeEventListener('mousedown', this.handleCanvasClick);
     this.input.dispose();
     this.sceneManager.disposeCurrent();
+    this.assetLoader.disposeAll();
     this.renderer.dispose();
   }
 }

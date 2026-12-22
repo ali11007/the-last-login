@@ -1,11 +1,15 @@
 import * as THREE from 'three';
+import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { normalizeModelToHeight } from '../graphics/AssetLoader';
 import { resolveCircleAABBs, type AABB } from '../utils/collision';
+
+type LocomotionState = 'idle' | 'walk' | 'run';
 
 /**
  * Elliot Alderson playable character controller.
- * Features faithful retro-realistic low-poly black-hoodie silhouette
- * with articulated procedural Idle / Walk / Run cycles.
- * (Drop-in Mixamo GLB AnimationMixer can replace buildElliotMesh directly.)
+ * Starts immediately with the retro-realistic procedural black-hoodie rig,
+ * and seamlessly swaps to a Mixamo-compatible GLB + AnimationMixer when
+ * char_elliot.glb is enabled in public/assets/models/manifest.json.
  */
 export class PlayerController {
   readonly group = new THREE.Group();
@@ -22,7 +26,8 @@ export class PlayerController {
   private animPhase = 0;
   private breatheTime = 0;
 
-  // Articulated rig pivots
+  // Procedural rig root & pivots (fallback active immediately on frame 1)
+  private proceduralRoot = new THREE.Group();
   private bodyPivot = new THREE.Group();
   private headPivot = new THREE.Group();
   private leftArmPivot = new THREE.Group();
@@ -30,8 +35,15 @@ export class PlayerController {
   private leftLegPivot = new THREE.Group();
   private rightLegPivot = new THREE.Group();
 
+  // Optional Mixamo / GLTF rig state
+  private gltfRoot: THREE.Group | null = null;
+  private mixer: THREE.AnimationMixer | null = null;
+  private actions: Partial<Record<LocomotionState, THREE.AnimationAction>> = {};
+  private activeActionKey: LocomotionState | null = null;
+
   constructor() {
     this.group.name = 'char_elliot';
+    this.group.add(this.proceduralRoot);
     this.buildElliotMesh();
   }
 
@@ -63,7 +75,7 @@ export class PlayerController {
     });
 
     this.bodyPivot.position.y = 0.9;
-    this.group.add(this.bodyPivot);
+    this.proceduralRoot.add(this.bodyPivot);
 
     // Torso (slim black zip-up hoodie)
     const torso = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.56, 0.22), hoodieMat);
@@ -143,7 +155,47 @@ export class PlayerController {
     };
     buildLeg(this.leftLegPivot);
     buildLeg(this.rightLegPivot);
-    this.group.add(this.leftLegPivot, this.rightLegPivot);
+    this.proceduralRoot.add(this.leftLegPivot, this.rightLegPivot);
+  }
+
+  /**
+   * Swaps Elliot's visual mesh to a loaded GLB and binds Idle/Walk/Run clips
+   * from embedded animations or separate Mixamo clip GLBs.
+   */
+  attachGLTFModel(gltf: GLTF, extraClips: THREE.AnimationClip[] = []): void {
+    if (this.gltfRoot) {
+      this.group.remove(this.gltfRoot);
+      this.mixer?.stopAllAction();
+      this.mixer = null;
+      this.actions = {};
+      this.activeActionKey = null;
+    }
+
+    const normalized = normalizeModelToHeight(gltf.scene, this.height);
+    normalized.name = 'char_elliot_gltf';
+    this.gltfRoot = normalized;
+    this.group.add(normalized);
+    this.proceduralRoot.visible = false;
+
+    const allClips = [...gltf.animations, ...extraClips];
+    if (allClips.length === 0) return;
+
+    this.mixer = new THREE.AnimationMixer(gltf.scene);
+    const findClip = (keyword: string): THREE.AnimationClip | undefined =>
+      allClips.find((c) => c.name.toLowerCase().includes(keyword));
+
+    const idleClip = findClip('idle') ?? allClips[0];
+    const walkClip = findClip('walk');
+    const runClip = findClip('run') ?? findClip('jog');
+
+    if (idleClip) this.actions.idle = this.mixer.clipAction(idleClip);
+    if (walkClip) this.actions.walk = this.mixer.clipAction(walkClip);
+    if (runClip) this.actions.run = this.mixer.clipAction(runClip);
+
+    if (this.actions.idle) {
+      this.actions.idle.play();
+      this.activeActionKey = 'idle';
+    }
   }
 
   /**
@@ -231,6 +283,41 @@ export class PlayerController {
   }
 
   private updateAnimation(dt: number): void {
+    if (this.mixer && this.gltfRoot) {
+      const desired: LocomotionState =
+        this.currentSpeed < 0.15
+          ? 'idle'
+          : this.currentSpeed > 3.2 && this.actions.run
+            ? 'run'
+            : this.actions.walk
+              ? 'walk'
+              : 'idle';
+
+      if (desired !== this.activeActionKey) {
+        const nextAction = this.actions[desired];
+        const prevAction = this.activeActionKey ? this.actions[this.activeActionKey] : undefined;
+        if (nextAction) {
+          nextAction.reset().fadeIn(0.18).play();
+          prevAction?.fadeOut(0.18);
+          this.activeActionKey = desired;
+        }
+      }
+
+      if (this.activeActionKey === 'walk' && this.actions.walk) {
+        this.actions.walk.timeScale = Math.max(0.7, this.currentSpeed / this.walkSpeed);
+      } else if (this.activeActionKey === 'run' && this.actions.run) {
+        this.actions.run.timeScale = Math.max(0.85, this.currentSpeed / this.runSpeed);
+      }
+
+      this.mixer.update(dt);
+      return;
+    }
+
+    if (this.gltfRoot) {
+      // Static GLB without animation clips: skip procedural hidden rig updates
+      return;
+    }
+
     this.breatheTime += dt;
 
     if (this.currentSpeed < 0.15) {

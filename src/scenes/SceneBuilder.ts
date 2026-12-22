@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { GameState, SceneId } from '../core/GameState';
 import { createAABBFromCenter, type AABB } from '../utils/collision';
+import type { AssetLoader } from '../graphics/AssetLoader';
 import type { LightingRig } from '../graphics/LightingRig';
 
 export type InteractActionType = 'inspect' | 'choice' | 'terminal' | 'switch' | 'door';
@@ -49,6 +50,7 @@ export interface BuiltScene {
   spawn: { x: number; y: number; z: number; yaw: number };
   update: (dt: number, elapsed: number, playerPos: THREE.Vector3, cameraPos: THREE.Vector3) => void;
   onStateSync?: (state: GameState) => void;
+  onAssetsReady?: (loader: AssetLoader) => void;
   disposeExtra?: () => void;
   getTitleCamera?: (elapsed: number) => { pos: THREE.Vector3; look: THREE.Vector3 };
   getEndingFocus?: () => { pos: THREE.Vector3; look: THREE.Vector3 };

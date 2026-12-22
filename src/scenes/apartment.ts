@@ -411,6 +411,10 @@ export function buildApartmentScene(
         exitDoor.setOpen(true);
       }
     },
+    onAssetsReady: (loader) => {
+      const tank = loader.instantiateProp('prop_aquarium');
+      if (tank) qwerty.attachGLTFTank(tank);
+    },
     getTitleCamera: (elapsed) => ({
       pos: new THREE.Vector3(
         1.15 + Math.sin(elapsed * 0.22) * 0.28,

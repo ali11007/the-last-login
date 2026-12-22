@@ -393,6 +393,10 @@ export function buildOfficeScene(
         exitDoor.setOpen(true);
       }
     },
+    onAssetsReady: (loader) => {
+      const tank = loader.instantiateProp('prop_aquarium');
+      if (tank) qwertyEcho.attachGLTFTank(tank);
+    },
     update: (dt, _elapsed, _playerPos, cameraPos) => {
       if (qwertyEcho.group.visible) {
         qwertyEcho.update(dt, cameraPos);

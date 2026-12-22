@@ -1,23 +1,31 @@
 import * as THREE from 'three';
 import type { GameState, SceneId } from '../core/GameState';
 import type { EventBus } from '../core/EventBus';
-import { disposeObject3D } from './AssetLoader';
+import { AssetLoader, disposeObject3D } from './AssetLoader';
 import type { BuiltScene } from '../scenes/SceneBuilder';
 import { buildApartmentScene } from '../scenes/apartment';
 import { buildStreetScene } from '../scenes/street';
 import { buildOfficeScene } from '../scenes/office';
 import { buildServerScene } from '../scenes/server';
 
+const NEXT_SCENE_MAP: Partial<Record<SceneId, SceneId>> = {
+  scene_apartment: 'scene_street',
+  scene_street: 'scene_office',
+  scene_office: 'scene_server',
+};
+
 export class SceneManager {
   readonly threeScene = new THREE.Scene();
   private active: BuiltScene | null = null;
   private bus: EventBus;
+  private assetLoader: AssetLoader;
   private onMountCallback: (scene: BuiltScene) => void;
   private onRequestTerminal: (hostId: string) => void;
   private onLoopTeleport: (x: number, y: number, z: number, yaw: number) => void;
 
   constructor(
     bus: EventBus,
+    assetLoader: AssetLoader,
     callbacks: {
       onMount: (scene: BuiltScene) => void;
       onRequestTerminal: (hostId: string) => void;
@@ -25,6 +33,7 @@ export class SceneManager {
     },
   ) {
     this.bus = bus;
+    this.assetLoader = assetLoader;
     this.onMountCallback = callbacks.onMount;
     this.onRequestTerminal = callbacks.onRequestTerminal;
     this.onLoopTeleport = callbacks.onLoopTeleport;
@@ -80,9 +89,21 @@ export class SceneManager {
 
     state.activeScene = sceneId;
     built.onStateSync?.(state);
+    built.onAssetsReady?.(this.assetLoader);
     this.bus.emit('scene:changed', { sceneId });
     this.onMountCallback(built);
+
+    // Preload any installed GLBs for the upcoming act in the background
+    const nextId = NEXT_SCENE_MAP[sceneId];
+    if (nextId) {
+      void this.assetLoader.preloadSceneAssets(nextId);
+    }
+
     return built;
+  }
+
+  applyLoadedAssetsToActive(): void {
+    this.active?.onAssetsReady?.(this.assetLoader);
   }
 
   transitionTo(nextId: SceneId, state: GameState): void {

@@ -316,6 +316,10 @@ export function buildServerScene(
     triggers,
     spawn: { x: 0, y: 0, z: -8.6, yaw: Math.PI },
     onStateSync: syncVisuals,
+    onAssetsReady: (loader) => {
+      const tank = loader.instantiateProp('prop_aquarium');
+      if (tank) qwertyFinal.attachGLTFTank(tank);
+    },
     getEndingFocus: () => ({
       pos: new THREE.Vector3(0, 1.55, 1.35),
       look: new THREE.Vector3(0, 1.35, 4.4),

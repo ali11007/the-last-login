@@ -18,6 +18,9 @@ export class QwertyProp {
   readonly group = new THREE.Group();
   private fishGroup = new THREE.Group();
   private tailPivot = new THREE.Group();
+  private proceduralTank = new THREE.Group();
+  private gltfTank: THREE.Group | null = null;
+  private tankBaseY = 0;
   private swimTime = 0;
   private stareTimer = 0;
   private baseFishY = 0.24;
@@ -62,28 +65,31 @@ export class QwertyProp {
       this.group.add(shelf);
     }
 
-    // Tank base & dark gravel
+    // Tank base & dark gravel (wrapped so an optional prop_aquarium GLB can replace it)
     const tankBaseY = standH;
+    this.tankBaseY = tankBaseY;
+    this.group.add(this.proceduralTank);
+
     const baseRim = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.03, 0.38), frameMat);
     baseRim.position.y = tankBaseY + 0.015;
-    this.group.add(baseRim);
+    this.proceduralTank.add(baseRim);
 
     const gravelMat = new THREE.MeshStandardMaterial({ color: 0x262d30, roughness: 0.95 });
     const gravel = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.04, 0.32), gravelMat);
     gravel.position.y = tankBaseY + 0.045;
-    this.group.add(gravel);
+    this.proceduralTank.add(gravel);
 
     // Top light hood
     const hood = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.045, 0.38), frameMat);
     hood.position.y = tankBaseY + 0.42;
-    this.group.add(hood);
+    this.proceduralTank.add(hood);
 
     const lightStrip = new THREE.Mesh(
       new THREE.BoxGeometry(0.58, 0.012, 0.08),
       new THREE.MeshBasicMaterial({ color: 0x62f2ea }),
     );
     lightStrip.position.y = tankBaseY + 0.395;
-    this.group.add(lightStrip);
+    this.proceduralTank.add(lightStrip);
 
     // Translucent aqua water volume
     const waterMat = new THREE.MeshStandardMaterial({
@@ -97,7 +103,7 @@ export class QwertyProp {
     });
     const water = new THREE.Mesh(new THREE.BoxGeometry(0.67, 0.33, 0.33), waterMat);
     water.position.y = tankBaseY + 0.22;
-    this.group.add(water);
+    this.proceduralTank.add(water);
 
     // Corner frame pillars
     const postGeo = new THREE.BoxGeometry(0.02, 0.4, 0.02);
@@ -110,7 +116,7 @@ export class QwertyProp {
     for (const [px, pz] of posts) {
       const post = new THREE.Mesh(postGeo, frameMat);
       post.position.set(px, tankBaseY + 0.21, pz);
-      this.group.add(post);
+      this.proceduralTank.add(post);
     }
 
     // Two minimal aquatic plants
@@ -124,13 +130,13 @@ export class QwertyProp {
       const blade = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.18 + (i % 2) * 0.06, 0.008), plantMat);
       blade.position.set(-0.22 + i * 0.032, tankBaseY + 0.14, -0.08 + (i % 2) * 0.04);
       blade.rotation.z = (i - 1.5) * 0.12;
-      this.group.add(blade);
+      this.proceduralTank.add(blade);
     }
     for (let i = 0; i < 3; i++) {
       const blade = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.14 + (i % 2) * 0.05, 0.008), plantMat);
       blade.position.set(0.2 + i * 0.028, tankBaseY + 0.12, -0.07);
       blade.rotation.z = (i - 1) * -0.14;
-      this.group.add(blade);
+      this.proceduralTank.add(blade);
     }
 
     // Qwerty (vibrant orange-red low-poly betta/goldfish)
@@ -203,6 +209,19 @@ export class QwertyProp {
 
   triggerStare(durationSec = 1.4): void {
     this.stareTimer = durationSec;
+  }
+
+  /**
+   * Optional drop-in GLB tank replacement (keeps stand, optional tag, aqua light, and Qwerty swim).
+   */
+  attachGLTFTank(model: THREE.Group): void {
+    if (this.gltfTank) {
+      this.group.remove(this.gltfTank);
+    }
+    model.position.y = this.tankBaseY;
+    this.gltfTank = model;
+    this.group.add(model);
+    this.proceduralTank.visible = false;
   }
 
   update(dt: number, cameraPos?: THREE.Vector3): void {
