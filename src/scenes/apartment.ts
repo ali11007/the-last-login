@@ -316,6 +316,7 @@ export function buildApartmentScene(
   );
   bin.position.set(-3.95, 0.18, 1.15);
   root.add(bin);
+  colliders.push(createAABBFromCenter('apt_bin_col', -3.95, 0.2, 1.15, 0.38, 0.4, 0.38, true, false));
 
   const poster = new THREE.Mesh(
     new THREE.PlaneGeometry(0.68, 1.02),

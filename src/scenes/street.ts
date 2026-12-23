@@ -35,7 +35,14 @@ import { OBJECT_MONOLOGUE } from '../data/dialogue';
 import { addClue, type GameState } from '../core/GameState';
 import type { EventBus } from '../core/EventBus';
 
-function buildLowPolySedan(x: number, z: number, rotY: number, colorHex: number): THREE.Group {
+function buildLowPolySedan(
+  colliders: AABB[],
+  id: string,
+  x: number,
+  z: number,
+  rotY: number,
+  colorHex: number,
+): THREE.Group {
   const g = new THREE.Group();
   g.position.set(x, 0, z);
   g.rotation.y = rotY;
@@ -86,10 +93,25 @@ function buildLowPolySedan(x: number, z: number, rotY: number, colorHex: number)
     w.position.set(wx, 0.32, wz);
     g.add(w);
   }
+
+  // Tight AABB collider matching rotated car footprint (includes protruding wheels)
+  const cos = Math.abs(Math.cos(rotY));
+  const sin = Math.abs(Math.sin(rotY));
+  const fullW = cos * 2.14 + sin * 4.24;
+  const fullD = sin * 2.14 + cos * 4.24;
+  colliders.push(createAABBFromCenter(id, x, 0.72, z, fullW, 1.44, fullD, true, true));
+
   return g;
 }
 
-function buildStreetlamp(x: number, z: number, color = 0xe08e3f, intensity = 6.2): {
+function buildStreetlamp(
+  colliders: AABB[],
+  id: string,
+  x: number,
+  z: number,
+  color = 0xe08e3f,
+  intensity = 6.2,
+): {
   group: THREE.Group;
   light: THREE.PointLight;
   bulbMat: THREE.MeshBasicMaterial;
@@ -111,6 +133,9 @@ function buildStreetlamp(x: number, z: number, color = 0xe08e3f, intensity = 6.2
   const bulb = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.09, 0.2), bulbMat);
   bulb.position.set(0, 5.06, bulbZ);
   group.add(pole, arm, bulb);
+
+  // Pole base collider (thin pole doesn't pull camera in)
+  colliders.push(createAABBFromCenter(id, x, 2.6, z, 0.22, 5.2, 0.22, true, false));
 
   // Soft sodium halo around fixture
   const halo = createGlowSprite(color, 2.35, 0.48);
@@ -316,15 +341,15 @@ export function buildStreetScene(
   }
 
   // Streetlamps
-  const lamp1 = buildStreetlamp(-8.5, -3.5);
-  const lamp2 = buildStreetlamp(0.5, 3.6);
-  const distantLamp = buildStreetlamp(10.8, -3.5, 0xe08e3f, 5.8);
+  const lamp1 = buildStreetlamp(colliders, 'str_lamp_1_col', -8.5, -3.5);
+  const lamp2 = buildStreetlamp(colliders, 'str_lamp_2_col', 0.5, 3.6);
+  const distantLamp = buildStreetlamp(colliders, 'str_lamp_3_col', 10.8, -3.5, 0xe08e3f, 5.8);
   root.add(lamp1.group, lamp2.group, distantLamp.group);
 
   // Parked cars & barricades sealing East and West road ends (zero invisible walls)
-  root.add(buildLowPolySedan(-14.2, -1.6, Math.PI / 2, 0x1e252e));
-  root.add(buildLowPolySedan(-13.8, 1.9, Math.PI / 2 + 0.06, 0x261f20));
-  root.add(buildLowPolySedan(14.8, 1.2, -Math.PI / 2 - 0.04, 0x1d232b));
+  root.add(buildLowPolySedan(colliders, 'str_car_w1_col', -14.2, -1.6, Math.PI / 2, 0x1e252e));
+  root.add(buildLowPolySedan(colliders, 'str_car_w2_col', -13.8, 1.9, Math.PI / 2 + 0.06, 0x261f20));
+  root.add(buildLowPolySedan(colliders, 'str_car_e1_col', 14.8, 1.2, -Math.PI / 2 - 0.04, 0x1d232b));
   colliders.push(createAABBFromCenter('str_block_w', -15.6, 1.5, 0, 1.2, 3.0, 10.6, true, true));
   colliders.push(createAABBFromCenter('str_block_e', 16.0, 1.5, 0, 1.2, 3.0, 10.6, true, true));
 

@@ -322,10 +322,12 @@ export function buildServerScene(
   const encBase = new THREE.Mesh(new THREE.BoxGeometry(2.66, 0.06, 0.1), rackSideMat);
   encBase.position.set(-3.4, 0.03, 5.2);
   root.add(glassPanel, encTop, encBase);
+  colliders.push(createAABBFromCenter('srv_glass_enc_col', -3.4, 1.12, 5.2, 2.66, 2.24, 0.14, true, false));
 
   const qwertyFinal = new QwertyProp({ withStand: false, withTag: false, lightIntensity: 1.85, lightDistance: 5.5 });
   qwertyFinal.group.position.set(-3.4, 0, 6.45);
   root.add(qwertyFinal.group);
+  colliders.push(createAABBFromCenter('srv_qwerty_col', -3.4, 0.3, 6.45, 0.78, 0.6, 0.44, true, false));
 
   // Rack sync helper
   const syncVisuals = (state: GameState): void => {

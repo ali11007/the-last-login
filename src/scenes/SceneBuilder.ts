@@ -356,5 +356,12 @@ export function buildDeskWithMonitor(
   const cd = isRotated ? 1.6 : 0.85;
   colliders.push(createAABBFromCenter(`${id}_col`, x, 0.5, z, cw, 1.0, cd, true, false));
 
+  // Collider for swivel chair in world space
+  const cSin = Math.sin(rotationY);
+  const cCos = Math.cos(rotationY);
+  const chx = x + 0.12 * cCos + 0.72 * cSin;
+  const chz = z - 0.12 * cSin + 0.72 * cCos;
+  colliders.push(createAABBFromCenter(`${id}_chair_col`, chx, 0.52, chz, 0.5, 1.04, 0.5, true, false));
+
   return { group, screenMesh, chair };
 }
