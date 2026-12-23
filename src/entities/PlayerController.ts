@@ -281,6 +281,9 @@ export class PlayerController {
       this.radius,
       colliders,
     );
+    // Cancel velocity along blocked axes so Elliot stops cleanly instead of running into obstacles
+    if (Math.abs(resolved.x - nx) > 1e-4) this.velocity.x = 0;
+    if (Math.abs(resolved.z - nz) > 1e-4) this.velocity.z = 0;
     this.group.position.x = resolved.x;
     this.group.position.z = resolved.z;
 

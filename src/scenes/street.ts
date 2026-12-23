@@ -50,6 +50,7 @@ function buildLowPolySedan(
   const glassMat = new THREE.MeshStandardMaterial({ color: 0x0a121b, roughness: 0.08, metalness: 0.92 });
   const wheelMat = new THREE.MeshStandardMaterial({ color: 0x0c0e11, roughness: 0.88 });
 
+  const solidGroup = new THREE.Group();
   const chassis = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.62, 4.2), bodyMat);
   chassis.position.y = 0.56;
   chassis.castShadow = true;
@@ -59,7 +60,7 @@ function buildLowPolySedan(
   cabin.castShadow = true;
   const win = new THREE.Mesh(new THREE.BoxGeometry(1.72, 0.36, 1.85), glassMat);
   win.position.set(0, 1.14, -0.15);
-  g.add(chassis, cabin, win);
+  solidGroup.add(chassis, cabin, win);
 
   // Subtle parked hazard/taillight glow dots + wet road reflection
   const tailMat = new THREE.MeshBasicMaterial({ color: 0xd93f3f });
@@ -73,13 +74,14 @@ function buildLowPolySedan(
     hl.position.set(side, 0.6, 2.11);
     const hlHalo = createGlowSprite(0xd99b52, 0.65, 0.3);
     hlHalo.position.set(side, 0.6, 2.2);
-    g.add(tl, tlHalo, hl, hlHalo);
+    solidGroup.add(tl, hl);
+    g.add(tlHalo, hlHalo);
   }
   const tailPool = createFloorPool(0xb82e2e, 1.25, 0.9, 0.14);
   tailPool.position.set(0, 0.015, -2.6);
   const headPool = createFloorPool(0xd4964f, 1.5, 1.4, 0.16);
   headPool.position.set(0, 0.015, 2.85);
-  g.add(tailPool, headPool);
+  g.add(solidGroup, tailPool, headPool);
 
   const wGeo = new THREE.CylinderGeometry(0.32, 0.32, 0.24, 10);
   wGeo.rotateZ(Math.PI / 2);
@@ -91,15 +93,24 @@ function buildLowPolySedan(
   ] as const) {
     const w = new THREE.Mesh(wGeo, wheelMat);
     w.position.set(wx, 0.32, wz);
-    g.add(w);
+    solidGroup.add(w);
   }
 
-  // Tight AABB collider matching rotated car footprint (includes protruding wheels)
-  const cos = Math.abs(Math.cos(rotY));
-  const sin = Math.abs(Math.sin(rotY));
-  const fullW = cos * 2.14 + sin * 4.24;
-  const fullD = sin * 2.14 + cos * 4.24;
-  colliders.push(createAABBFromCenter(id, x, 0.72, z, fullW, 1.44, fullD, true, true));
+  // Exact world-space AABB derived directly from solid car geometry (+0.10m limb clearance)
+  g.updateMatrixWorld(true);
+  const carBox = new THREE.Box3().setFromObject(solidGroup);
+  const pad = 0.1;
+  colliders.push({
+    id,
+    minX: carBox.min.x - pad,
+    maxX: carBox.max.x + pad,
+    minY: 0,
+    maxY: Math.max(1.5, carBox.max.y),
+    minZ: carBox.min.z - pad,
+    maxZ: carBox.max.z + pad,
+    enabled: true,
+    blocksCamera: true,
+  });
 
   return g;
 }

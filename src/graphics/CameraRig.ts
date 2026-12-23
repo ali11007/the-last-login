@@ -137,7 +137,7 @@ export class CameraRig {
       this.currentBoom,
       colliders,
     );
-    const safeDist = hit !== null ? Math.max(0.65, hit - 0.18) : this.currentBoom;
+    const safeDist = hit !== null ? Math.max(0.28, hit - 0.18) : this.currentBoom;
 
     this.desiredPos.set(
       shoulderX + dirX * safeDist,
