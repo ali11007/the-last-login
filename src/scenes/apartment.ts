@@ -1,16 +1,25 @@
 import * as THREE from 'three';
 import { QwertyProp } from '../entities/QwertyProp';
 import { LightingRig, createAccentPointLight } from '../graphics/LightingRig';
+import {
+  createBlindLightDecal,
+  createDustMotes,
+  createFloorPool,
+  createGlowSprite,
+  createVolumetricCone,
+  createVolumetricShaft,
+} from '../graphics/VisualEffects';
 import { createAABBFromCenter, type AABB } from '../utils/collision';
 import {
   DynamicClockCanvas,
   createCityNightTexture,
-  createConcreteTexture,
+  createConcreteMaps,
   createMonitorScreenTexture,
-  createPlasterTexture,
+  createPlasterMaps,
   createPosterTexture,
+  createRugTexture,
   createStickyNoteTexture,
-  createWoodFloorTexture,
+  createWoodFloorMaps,
 } from '../utils/canvasTextures';
 import {
   addCeilingPlane,
@@ -39,31 +48,53 @@ export function buildApartmentScene(
   const triggers: TriggerVolume[] = [];
 
   const lighting = new LightingRig({
-    background: 0x070c13,
-    fogColor: 0x080d14,
-    fogDensity: 0.032,
-    ambientColor: 0x1a2638,
-    ambientIntensity: 0.48,
-    hemiSky: 0x3b5372,
-    hemiGround: 0x1c1714,
-    hemiIntensity: 0.5,
-    keyColor: 0x6d8fb8,
-    keyIntensity: 1.55,
+    background: 0x060b12,
+    fogColor: 0x080e16,
+    fogDensity: 0.036,
+    ambientColor: 0x162233,
+    ambientIntensity: 0.36,
+    hemiSky: 0x456388,
+    hemiGround: 0x1d1612,
+    hemiIntensity: 0.45,
+    keyColor: 0x769ec9,
+    keyIntensity: 1.95,
     keyPosition: [-2.4, 3.6, -7.2],
     keyTarget: [0.8, 0.2, 1.2],
     shadowBounds: 7.5,
+    rimColor: 0x3b6380,
+    rimIntensity: 0.45,
+    rimPosition: [4.5, 2.8, 5.2],
   });
   root.add(lighting.group);
 
-  // Materials & tiled textures
-  const plasterTex = createPlasterTexture(3, 1);
-  const woodTex = createWoodFloorTexture(4, 3);
-  const concreteTex = createConcreteTexture(2, 2);
-  const wallMat = new THREE.MeshStandardMaterial({ map: plasterTex, roughness: 0.9 });
-  const floorMat = new THREE.MeshStandardMaterial({ map: woodTex, roughness: 0.72 });
-  const ceilMat = new THREE.MeshStandardMaterial({ color: 0x2a2f36, roughness: 0.95 });
-  const stairMat = new THREE.MeshStandardMaterial({ map: concreteTex, roughness: 0.92 });
-  const trimMat = new THREE.MeshStandardMaterial({ color: 0x181b20, roughness: 0.75 });
+  // PBR Materials with paired normal & roughness maps
+  const plasterMaps = createPlasterMaps(3, 1);
+  const woodMaps = createWoodFloorMaps(4, 3);
+  const concreteMaps = createConcreteMaps(2, 2);
+  const wallMat = new THREE.MeshStandardMaterial({
+    map: plasterMaps.map,
+    normalMap: plasterMaps.normalMap,
+    normalScale: new THREE.Vector2(0.85, 0.85),
+    roughnessMap: plasterMaps.roughnessMap,
+    roughness: 0.95,
+    metalness: 0.02,
+  });
+  const floorMat = new THREE.MeshStandardMaterial({
+    map: woodMaps.map,
+    normalMap: woodMaps.normalMap,
+    normalScale: new THREE.Vector2(0.95, 0.95),
+    roughnessMap: woodMaps.roughnessMap,
+    roughness: 0.88,
+    metalness: 0.06,
+  });
+  const ceilMat = new THREE.MeshStandardMaterial({ color: 0x262b33, roughness: 0.96 });
+  const stairMat = new THREE.MeshStandardMaterial({
+    map: concreteMaps.map,
+    normalMap: concreteMaps.normalMap,
+    roughnessMap: concreteMaps.roughnessMap,
+    roughness: 0.95,
+  });
+  const trimMat = new THREE.MeshStandardMaterial({ color: 0x16191f, roughness: 0.55, metalness: 0.2 });
 
   // Main studio floor & ceiling (9m x 7m)
   addFloorPlane(root, 'apt_floor', 0, 0, 0, 9.2, 7.2, floorMat);
@@ -115,7 +146,28 @@ export function buildApartmentScene(
     slat.rotation.x = 0.38;
     root.add(slat);
   }
-  root.add(createAccentPointLight(0x5278a8, 1.4, 6.2, -1.5, 1.9, -2.5));
+  root.add(createAccentPointLight(0x5d88bd, 1.75, 6.8, -1.5, 1.9, -2.5));
+
+  // Volumetric moonlight shafts streaming from slatted blinds + floor gobo stripes
+  const shaftMain = createVolumetricShaft(2.25, 4.3, 0x73a0d4, 0.13);
+  shaftMain.position.set(-1.5, 2.22, -3.32);
+  shaftMain.rotation.set(-0.78, 0.05, 0);
+  root.add(shaftMain);
+
+  const shaftCross = createVolumetricShaft(1.9, 3.8, 0x6794c9, 0.09);
+  shaftCross.position.set(-1.5, 2.1, -3.28);
+  shaftCross.rotation.set(-0.68, -0.35, -0.25);
+  root.add(shaftCross);
+
+  const blindFloor = createBlindLightDecal(2.7, 3.2, 0x6f9fd6, 0.32);
+  blindFloor.position.set(-1.1, 0.014, -1.25);
+  blindFloor.rotation.z = -0.14;
+  root.add(blindFloor);
+
+  // Subtle soft glow haze hugging window glass
+  const winHalo = createGlowSprite(0x5c8dc4, 3.2, 0.2);
+  winHalo.position.set(-1.5, 1.78, -3.22);
+  root.add(winHalo);
 
   // Airlock stairwell (Z from 3.55 to 7.7)
   addFloorPlane(root, 'apt_stair_floor', -2.0, 0, 5.65, 3.2, 4.4, stairMat);
@@ -123,8 +175,20 @@ export function buildApartmentScene(
   addWallBox(root, colliders, 'apt_stair_w', -3.55, 1.55, 5.65, 0.16, 3.1, 4.4, stairMat);
   addWallBox(root, colliders, 'apt_stair_e', -0.45, 1.55, 5.65, 0.16, 3.1, 4.4, stairMat);
   addWallBox(root, colliders, 'apt_stair_end', -2.0, 1.55, 7.8, 3.2, 3.1, 0.16, stairMat);
-  // Subtle stair railing lines descending into darkness
-  root.add(createAccentPointLight(0xc98b44, 1.2, 5.0, -2.0, 2.55, 5.4));
+  // Warm stairwell bulkhead lamp + volumetric cone + halo
+  const stairBulb = new THREE.Mesh(
+    new THREE.BoxGeometry(0.32, 0.08, 0.18),
+    new THREE.MeshBasicMaterial({ color: 0xe8a85e }),
+  );
+  stairBulb.position.set(-2.0, 3.04, 5.4);
+  root.add(stairBulb);
+  const stairCone = createVolumetricCone({ color: 0xd99248, height: 2.9, topRadius: 0.14, bottomRadius: 1.55, opacity: 0.13 });
+  stairCone.position.set(-2.0, 3.02, 5.4);
+  root.add(stairCone);
+  const stairHalo = createGlowSprite(0xe0964c, 1.4, 0.35);
+  stairHalo.position.set(-2.0, 2.98, 5.4);
+  root.add(stairHalo);
+  root.add(createAccentPointLight(0xd99248, 1.55, 5.6, -2.0, 2.55, 5.4));
 
   // Exit door + LED
   const exitDoor = createDoorAssembly(root, colliders, 'door_apt_exit', -2.0, 3.55, 0, 1.32, 2.25);
@@ -149,8 +213,43 @@ export function buildApartmentScene(
   const lampShade = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.14, 8), lampMat);
   lampShade.position.set(-0.48, 1.16, -0.12);
   lampShade.rotation.z = 0.55;
-  desk.group.add(lampBase, lampArm, lampShade);
-  root.add(createAccentPointLight(0xd89a56, 1.35, 3.8, -3.45, 1.12, 0.2));
+  const lampBulb = new THREE.Mesh(
+    new THREE.SphereGeometry(0.032, 8, 6),
+    new THREE.MeshBasicMaterial({ color: 0xffc882 }),
+  );
+  lampBulb.position.set(-0.45, 1.1, -0.1);
+  const lampCone = createVolumetricCone({ color: 0xe6a357, height: 0.42, topRadius: 0.04, bottomRadius: 0.34, opacity: 0.16 });
+  lampCone.position.set(-0.45, 1.11, -0.1);
+  lampCone.rotation.z = 0.35;
+  const lampDeskPool = createFloorPool(0xd89a56, 0.42, 0.42, 0.28);
+  lampDeskPool.position.set(-0.34, 0.795, 0.04);
+  const lampHalo = createGlowSprite(0xefa85b, 0.48, 0.42);
+  lampHalo.position.set(-0.45, 1.09, -0.09);
+  desk.group.add(lampBase, lampArm, lampShade, lampBulb, lampCone, lampDeskPool, lampHalo);
+  root.add(createAccentPointLight(0xe09a4e, 1.75, 4.4, -3.45, 1.14, 0.2));
+
+  // Woven studio rug beneath bed & center
+  const rug = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.6, 1.9),
+    new THREE.MeshStandardMaterial({ map: createRugTexture(), roughness: 0.96 }),
+  );
+  rug.rotation.x = -Math.PI / 2;
+  rug.position.set(1.3, 0.008, 0.95);
+  rug.receiveShadow = true;
+  root.add(rug);
+
+  // Drifting moonlit dust motes across the apartment volume
+  const dust = createDustMotes({
+    count: 95,
+    bounds: [7.6, 2.7, 5.8],
+    center: [-0.4, 1.45, -0.5],
+    color: 0x99bce0,
+    size: 16,
+    opacity: 0.32,
+    riseSpeed: 0.03,
+    seed: 1007,
+  });
+  root.add(dust.object);
 
   // Sticky note on desk edge
   const stickyTex = createStickyNoteTexture();
@@ -397,9 +496,20 @@ export function buildApartmentScene(
     id: 'scene_apartment',
     root,
     lighting,
-    background: 0x070c13,
-    fogColor: 0x080d14,
-    fogDensity: 0.032,
+    background: 0x060b12,
+    fogColor: 0x080e16,
+    fogDensity: 0.036,
+    envConfig: {
+      skyColor: 0x0d1826,
+      groundColor: 0x161210,
+      ceilingColor: 0x152030,
+      accentA: { color: 0x5c89c4, pos: [-2, 2.2, -5], scale: [5, 2.5, 0.2], intensity: 2.6 },
+      accentB: { color: 0xd89a56, pos: [-5, 1.2, 0.5], scale: [0.3, 1.6, 2.2], intensity: 2.2 },
+      accentC: { color: 0x3ad0c6, pos: [3.5, 1.5, -3.5], scale: [1.6, 1.2, 0.3], intensity: 2.0 },
+    },
+    envIntensity: 0.65,
+    bloomStrength: 0.32,
+    bloomThreshold: 0.78,
     colliders,
     interactables,
     triggers,
@@ -425,6 +535,17 @@ export function buildApartmentScene(
     }),
     update: (dt, elapsed, _playerPos, cameraPos) => {
       qwerty.update(dt, cameraPos);
+      dust.update(dt, elapsed);
+
+      // Update slow volumetric haze shimmer
+      const sMain = shaftMain.material as THREE.ShaderMaterial;
+      sMain.uniforms['uTime'].value = elapsed;
+      const sCross = shaftCross.material as THREE.ShaderMaterial;
+      sCross.uniforms['uTime'].value = elapsed;
+      const sCone = stairCone.material as THREE.ShaderMaterial;
+      sCone.uniforms['uTime'].value = elapsed;
+      const lCone = lampCone.material as THREE.ShaderMaterial;
+      lCone.uniforms['uTime'].value = elapsed;
 
       // Very gentle slow monitor glow breathing (< 0.5 Hz)
       pulsePhase += dt;

@@ -1,13 +1,20 @@
 import * as THREE from 'three';
 import { QwertyProp } from '../entities/QwertyProp';
 import { LightingRig, createAccentPointLight } from '../graphics/LightingRig';
+import {
+  createDustMotes,
+  createFloorPool,
+  createGlowSprite,
+  createMistWisps,
+  createVolumetricCone,
+} from '../graphics/VisualEffects';
 import { createAABBFromCenter, type AABB } from '../utils/collision';
 import {
-  createConcreteTexture,
+  createConcreteMaps,
   createMonitorScreenTexture,
   createPlateLabelTexture,
-  createServerFloorTexture,
-  createServerRackFrontTexture,
+  createServerFloorMaps,
+  createServerRackMaps,
 } from '../utils/canvasTextures';
 import {
   addCeilingPlane,
@@ -33,37 +40,55 @@ export function buildServerScene(
   const triggers: TriggerVolume[] = [];
 
   const lighting = new LightingRig({
-    background: 0x05080c,
-    fogColor: 0x070b10,
-    fogDensity: 0.045,
-    ambientColor: 0x161f2a,
-    ambientIntensity: 0.42,
-    hemiSky: 0x4b627a,
-    hemiGround: 0x101318,
-    hemiIntensity: 0.48,
-    keyColor: 0x89a2b8,
-    keyIntensity: 1.4,
+    background: 0x04070b,
+    fogColor: 0x070c12,
+    fogDensity: 0.048,
+    ambientColor: 0x131d28,
+    ambientIntensity: 0.34,
+    hemiSky: 0x4f6d8a,
+    hemiGround: 0x0e1318,
+    hemiIntensity: 0.44,
+    keyColor: 0x90aec9,
+    keyIntensity: 1.6,
     keyPosition: [0, 8, -2],
     keyTarget: [0, 0, 3],
     shadowBounds: 10,
+    rimColor: 0x3b8ca3,
+    rimIntensity: 0.45,
+    rimPosition: [-5, 4, 8],
   });
   root.add(lighting.group);
 
+  const floorMaps = createServerFloorMaps(5, 7);
+  const concreteMaps = createConcreteMaps(3, 2);
+  const rackMaps = createServerRackMaps();
+
+  // Brushed perforated steel floor catches dramatic cyan, amber, and blue rack reflections
   const floorMat = new THREE.MeshStandardMaterial({
-    map: createServerFloorTexture(5, 7),
-    roughness: 0.48,
-    metalness: 0.55,
+    map: floorMaps.map,
+    normalMap: floorMaps.normalMap,
+    normalScale: new THREE.Vector2(1.05, 1.05),
+    roughnessMap: floorMaps.roughnessMap,
+    roughness: 0.85,
+    metalness: 0.72,
   });
-  const concreteMat = new THREE.MeshStandardMaterial({ map: createConcreteTexture(3, 2), roughness: 0.92 });
-  const rackFrontTex = createServerRackFrontTexture();
-  const rackSideMat = new THREE.MeshStandardMaterial({ color: 0x14181f, roughness: 0.55, metalness: 0.65 });
+  const concreteMat = new THREE.MeshStandardMaterial({
+    map: concreteMaps.map,
+    normalMap: concreteMaps.normalMap,
+    roughnessMap: concreteMaps.roughnessMap,
+    roughness: 0.94,
+  });
+  const rackSideMat = new THREE.MeshStandardMaterial({ color: 0x141921, roughness: 0.38, metalness: 0.78 });
   const rackFrontMat = new THREE.MeshStandardMaterial({
-    map: rackFrontTex,
-    emissive: 0x1a2836,
-    emissiveMap: rackFrontTex,
-    emissiveIntensity: 0.75,
-    roughness: 0.45,
-    metalness: 0.55,
+    map: rackMaps.map,
+    normalMap: rackMaps.normalMap,
+    normalScale: new THREE.Vector2(0.9, 0.9),
+    roughnessMap: rackMaps.roughnessMap,
+    emissive: 0xffffff,
+    emissiveMap: rackMaps.emissiveMap,
+    emissiveIntensity: 1.05,
+    roughness: 0.55,
+    metalness: 0.65,
   });
 
   // Main server hall (12m x 16m)
@@ -90,18 +115,39 @@ export function buildServerScene(
   addWallBox(root, colliders, 'srv_tray_r', 3.4, 3.0, -0.5, 0.65, 0.14, 12.5, trayMat, { collide: false });
 
   // Symmetrical rows of 42U server racks (5 per side = 10 racks)
-  const blackoutGroups: Array<{ lights: THREE.PointLight[]; ledMats: THREE.MeshBasicMaterial[] }> = [];
+  const blackoutGroups: Array<{
+    lights: THREE.PointLight[];
+    ledMats: THREE.MeshBasicMaterial[];
+    halos: THREE.Sprite[];
+    guideMats: THREE.MeshBasicMaterial[];
+  }> = [];
   const zPositions = [-5.0, -2.8, -0.6, 1.6, 3.8];
 
   let rackALedMat: THREE.MeshBasicMaterial | null = null;
   let rackBLedMat: THREE.MeshBasicMaterial | null = null;
   let rackALight: THREE.PointLight | null = null;
   let rackBLight: THREE.PointLight | null = null;
+  let rackAHalo: THREE.Sprite | null = null;
+  let rackBHalo: THREE.Sprite | null = null;
+  let rackAPool: THREE.Mesh | null = null;
+  let rackBPool: THREE.Mesh | null = null;
+  const volCones: THREE.Mesh[] = [];
 
   for (let i = 0; i < zPositions.length; i++) {
     const rz = zPositions[i];
     const rowLights: THREE.PointLight[] = [];
     const rowLeds: THREE.MeshBasicMaterial[] = [];
+    const rowHalos: THREE.Sprite[] = [];
+    const rowGuides: THREE.MeshBasicMaterial[] = [];
+
+    // Subtle overhead aisle bar strip + guide floor strips leading eye to central console
+    const guideMat = new THREE.MeshBasicMaterial({ color: 0x3b7a94 });
+    for (const side of [-1, 1] as const) {
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.012, 1.65), guideMat);
+      strip.position.set(side * 1.45, 0.008, rz);
+      root.add(strip);
+    }
+    rowGuides.push(guideMat);
 
     for (const side of [-1, 1] as const) {
       const rx = side * 3.45;
@@ -121,15 +167,21 @@ export function buildServerScene(
       body.receiveShadow = true;
       rack.add(body);
 
-      const ledColor = isRackA ? 0xd99b43 : isRackB ? 0x4f83d9 : 0x3b6588;
+      const ledColor = isRackA ? 0xd99b43 : isRackB ? 0x4f83d9 : 0x3f7096;
       const ledMat = new THREE.MeshBasicMaterial({ color: ledColor });
       const ledBar = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.06, 0.05), ledMat);
       ledBar.position.set(0, 2.24, 0.46);
       rack.add(ledBar);
       rowLeds.push(ledMat);
 
+      const halo = createGlowSprite(ledColor, isRackA || isRackB ? 1.55 : 0.95, isRackA || isRackB ? 0.36 : 0.22);
+      halo.position.set(0, 2.24, 0.56);
+      rack.add(halo);
+      rowHalos.push(halo);
+
       if (isRackA) {
         rackALedMat = ledMat;
+        rackAHalo = halo;
         const plate = new THREE.Mesh(
           new THREE.PlaneGeometry(0.55, 0.27),
           new THREE.MeshBasicMaterial({ map: createPlateLabelTexture('NODE-01', '02:11', '#d99b43') }),
@@ -137,12 +189,15 @@ export function buildServerScene(
         plate.position.set(0, 1.5, 0.46);
         rack.add(plate);
 
-        rackALight = createAccentPointLight(0xd99b43, 2.2, 5.2, rx + 0.95, 1.6, rz);
-        root.add(rackALight);
+        rackALight = createAccentPointLight(0xd99b43, 2.55, 5.8, rx + 0.95, 1.6, rz);
+        rackAPool = createFloorPool(0xd99b43, 1.45, 1.25, 0.24);
+        rackAPool.position.set(rx + 1.05, 0.015, rz);
+        root.add(rackALight, rackAPool);
         rowLights.push(rackALight);
       }
       if (isRackB) {
         rackBLedMat = ledMat;
+        rackBHalo = halo;
         const plate = new THREE.Mesh(
           new THREE.PlaneGeometry(0.55, 0.27),
           new THREE.MeshBasicMaterial({ map: createPlateLabelTexture('NODE-02', '02:14', '#4f83d9') }),
@@ -150,8 +205,10 @@ export function buildServerScene(
         plate.position.set(0, 1.5, 0.46);
         rack.add(plate);
 
-        rackBLight = createAccentPointLight(0x4f83d9, 2.2, 5.2, rx - 0.95, 1.6, rz);
-        root.add(rackBLight);
+        rackBLight = createAccentPointLight(0x4f83d9, 2.55, 5.8, rx - 0.95, 1.6, rz);
+        rackBPool = createFloorPool(0x4f83d9, 1.45, 1.25, 0.24);
+        rackBPool.position.set(rx - 1.05, 0.015, rz);
+        root.add(rackBLight, rackBPool);
         rowLights.push(rackBLight);
       }
 
@@ -159,7 +216,21 @@ export function buildServerScene(
       colliders.push(createAABBFromCenter(`srv_rack_${side}_${i}`, rx, 1.18, rz, 0.95, 2.35, 1.2, true, true));
     }
 
-    blackoutGroups.push({ lights: rowLights, ledMats: rowLeds });
+    // Alternating cold overhead ceiling haze cones down the center aisle
+    if (i === 0 || i === 2) {
+      const aCone = createVolumetricCone({
+        color: 0x7da4c4,
+        height: 3.35,
+        topRadius: 0.28,
+        bottomRadius: 2.0,
+        opacity: 0.075,
+      });
+      aCone.position.set(0, 3.45, rz);
+      root.add(aCone);
+      volCones.push(aCone);
+    }
+
+    blackoutGroups.push({ lights: rowLights, ledMats: rowLeds, halos: rowHalos, guideMats: rowGuides });
   }
 
   // Central pedestal console (stark cyan spotlight)
@@ -191,22 +262,72 @@ export function buildServerScene(
   root.add(consoleGroup);
   colliders.push(createAABBFromCenter('srv_console_col', 0, 0.75, 4.4, 1.2, 1.5, 0.7, true, false));
 
-  const consoleSpotLight = createAccentPointLight(0x52cde0, 2.8, 7.5, 0, 2.45, 3.3);
+  const consoleSpotLight = createAccentPointLight(0x52cde0, 3.2, 8.2, 0, 2.45, 3.3);
   root.add(consoleSpotLight);
+
+  // Dramatic cyan volumetric spotlight beam pouring onto the central console
+  const consoleBeam = createVolumetricCone({
+    color: 0x52cde0,
+    height: 3.45,
+    topRadius: 0.22,
+    bottomRadius: 2.05,
+    opacity: 0.145,
+    softness: 1.75,
+  });
+  consoleBeam.position.set(0, 3.48, 4.15);
+  volCones.push(consoleBeam);
+  const consolePool = createFloorPool(0x52cde0, 2.15, 1.85, 0.28);
+  consolePool.position.set(0, 0.015, 3.95);
+  const consoleHalo = createGlowSprite(0x52cde0, 1.45, 0.34);
+  consoleHalo.position.set(0, 1.42, 4.0);
+  root.add(consoleBeam, consolePool, consoleHalo);
+
+  // Cold rising server mist hugging far wall + floating cyan data motes
+  const mist = createMistWisps({
+    positions: [
+      [-2.4, 0.95, 6.9],
+      [0.4, 1.0, 7.1],
+      [2.8, 0.9, 6.6],
+      [-3.2, 0.85, 4.6],
+    ],
+    color: 0x4b748f,
+    size: 4.5,
+    opacity: 0.2,
+    driftSpeed: 0.24,
+  });
+  root.add(mist.object);
+
+  const motes = createDustMotes({
+    count: 130,
+    bounds: [10.4, 3.1, 13.5],
+    center: [0, 1.65, -0.5],
+    color: 0x62d9eb,
+    size: 15,
+    opacity: 0.32,
+    riseSpeed: 0.08,
+    seed: 9001,
+  });
+  root.add(motes.object);
 
   // Far-side glass enclosure housing final Qwerty echo directly on steel grating!
   const glassMat = new THREE.MeshStandardMaterial({
-    color: 0x385e6b,
+    color: 0x4b8091,
     transparent: true,
-    opacity: 0.18,
-    roughness: 0.15,
+    opacity: 0.16,
+    roughness: 0.06,
+    metalness: 0.35,
     depthWrite: false,
   });
   const glassPanel = new THREE.Mesh(new THREE.BoxGeometry(2.6, 2.2, 0.06), glassMat);
   glassPanel.position.set(-3.4, 1.1, 5.2);
-  root.add(glassPanel);
+  // Crisp thin steel frame trim around glass enclosure
+  const encTop = new THREE.Mesh(new THREE.BoxGeometry(2.66, 0.06, 0.1), rackSideMat);
+  encTop.position.set(-3.4, 2.22, 5.2);
+  const encBase = new THREE.Mesh(new THREE.BoxGeometry(2.66, 0.06, 0.1), rackSideMat);
+  encBase.position.set(-3.4, 0.03, 5.2);
+  root.add(glassPanel, encTop, encBase);
 
-  const qwertyFinal = new QwertyProp({ withStand: false, withTag: false, lightIntensity: 1.65, lightDistance: 5.0 });
+  const qwertyFinal = new QwertyProp({ withStand: false, withTag: false, lightIntensity: 1.85, lightDistance: 5.5 });
   qwertyFinal.group.position.set(-3.4, 0, 6.45);
   root.add(qwertyFinal.group);
 
@@ -215,10 +336,14 @@ export function buildServerScene(
     if (state.flags['srv_rack_a_synced'] && rackALedMat && rackALight) {
       rackALedMat.color.setHex(0x4fbf7c);
       rackALight.color.setHex(0x4fbf7c);
+      if (rackAHalo) rackAHalo.material.color.setHex(0x4fbf7c);
+      if (rackAPool) (rackAPool.material as THREE.MeshBasicMaterial).color.setHex(0x4fbf7c);
     }
     if (state.flags['srv_rack_b_synced'] && rackBLedMat && rackBLight) {
       rackBLedMat.color.setHex(0x4fbf7c);
       rackBLight.color.setHex(0x4fbf7c);
+      if (rackBHalo) rackBHalo.material.color.setHex(0x4fbf7c);
+      if (rackBPool) (rackBPool.material as THREE.MeshBasicMaterial).color.setHex(0x4fbf7c);
     }
   };
 
@@ -308,9 +433,20 @@ export function buildServerScene(
     id: 'scene_server',
     root,
     lighting,
-    background: 0x05080c,
-    fogColor: 0x070b10,
-    fogDensity: 0.045,
+    background: 0x04070b,
+    fogColor: 0x070c12,
+    fogDensity: 0.048,
+    envConfig: {
+      skyColor: 0x08101a,
+      groundColor: 0x0c1118,
+      ceilingColor: 0x162433,
+      accentA: { color: 0x52cde0, pos: [0, 2.5, 6], scale: [3.2, 2.2, 0.3], intensity: 2.8 },
+      accentB: { color: 0xd99b43, pos: [-5, 1.6, 0], scale: [0.3, 1.8, 2.5], intensity: 2.2 },
+      accentC: { color: 0x4f83d9, pos: [5, 1.6, 0], scale: [0.3, 1.8, 2.5], intensity: 2.2 },
+    },
+    envIntensity: 0.78,
+    bloomStrength: 0.42,
+    bloomThreshold: 0.72,
     colliders,
     interactables,
     triggers,
@@ -332,13 +468,28 @@ export function buildServerScene(
         const g = blackoutGroups[revIdx];
         for (const l of g.lights) l.intensity = 0;
         for (const m of g.ledMats) m.color.setHex(0x0b0e12);
+        for (const h of g.halos) h.visible = false;
+        for (const gm of g.guideMats) gm.color.setHex(0x0b1015);
+        if (revIdx === 2) {
+          if (rackAPool) rackAPool.visible = false;
+          if (rackBPool) rackBPool.visible = false;
+        }
       } else {
         consoleSpotLight.intensity = 0;
-        lighting.setMood({ keyIntensity: 0.05, hemiIntensity: 0.04, ambientIntensity: 0.03 });
+        consolePool.visible = false;
+        consoleHalo.visible = false;
+        for (const vc of volCones) vc.visible = false;
+        rackFrontMat.emissiveIntensity = 0.08;
+        lighting.setMood({ keyIntensity: 0.05, hemiIntensity: 0.04, ambientIntensity: 0.03, rimIntensity: 0.02 });
       }
     },
-    update: (dt, _elapsed, _playerPos, cameraPos) => {
+    update: (dt, elapsed, _playerPos, cameraPos) => {
       qwertyFinal.update(dt, cameraPos);
+      mist.update(dt, elapsed);
+      motes.update(dt, elapsed);
+      for (const vc of volCones) {
+        (vc.material as THREE.ShaderMaterial).uniforms['uTime'].value = elapsed;
+      }
     },
   };
 }

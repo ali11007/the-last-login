@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { GameState, SceneId } from '../core/GameState';
 import type { EventBus } from '../core/EventBus';
 import { AssetLoader, disposeObject3D } from './AssetLoader';
+import { createMoodEnvironment } from './VisualEffects';
 import type { BuiltScene } from '../scenes/SceneBuilder';
 import { buildApartmentScene } from '../scenes/apartment';
 import { buildStreetScene } from '../scenes/street';
@@ -17,6 +18,8 @@ const NEXT_SCENE_MAP: Partial<Record<SceneId, SceneId>> = {
 export class SceneManager {
   readonly threeScene = new THREE.Scene();
   private active: BuiltScene | null = null;
+  private activeEnvTex: THREE.Texture | null = null;
+  private renderer: THREE.WebGLRenderer;
   private bus: EventBus;
   private assetLoader: AssetLoader;
   private onMountCallback: (scene: BuiltScene) => void;
@@ -24,6 +27,7 @@ export class SceneManager {
   private onLoopTeleport: (x: number, y: number, z: number, yaw: number) => void;
 
   constructor(
+    renderer: THREE.WebGLRenderer,
     bus: EventBus,
     assetLoader: AssetLoader,
     callbacks: {
@@ -32,6 +36,7 @@ export class SceneManager {
       onLoopTeleport: (x: number, y: number, z: number, yaw: number) => void;
     },
   ) {
+    this.renderer = renderer;
     this.bus = bus;
     this.assetLoader = assetLoader;
     this.onMountCallback = callbacks.onMount;
@@ -84,6 +89,15 @@ export class SceneManager {
 
     this.threeScene.background = new THREE.Color(built.background);
     this.threeScene.fog = new THREE.FogExp2(built.fogColor, built.fogDensity);
+
+    if (built.envConfig) {
+      this.activeEnvTex = createMoodEnvironment(this.renderer, built.envConfig);
+      this.threeScene.environment = this.activeEnvTex;
+      this.threeScene.environmentIntensity = built.envIntensity ?? 0.65;
+    } else {
+      this.threeScene.environment = null;
+    }
+
     this.threeScene.add(built.root);
     this.active = built;
 
@@ -120,6 +134,11 @@ export class SceneManager {
     this.active.disposeExtra?.();
     this.threeScene.remove(this.active.root);
     disposeObject3D(this.active.root);
+    if (this.activeEnvTex) {
+      this.threeScene.environment = null;
+      this.activeEnvTex.dispose();
+      this.activeEnvTex = null;
+    }
     this.active = null;
   }
 }

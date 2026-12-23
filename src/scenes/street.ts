@@ -1,16 +1,25 @@
 import * as THREE from 'three';
 import { PlayerController } from '../entities/PlayerController';
 import { LightingRig, createAccentPointLight } from '../graphics/LightingRig';
+import {
+  createFloorPool,
+  createGlowSprite,
+  createMistWisps,
+  createPuddleRipples,
+  createRainSystem,
+  createVolumetricCone,
+} from '../graphics/VisualEffects';
 import { createAABBFromCenter, type AABB } from '../utils/collision';
 import {
-  createAsphaltTexture,
-  createBrickTexture,
-  createConcreteTexture,
+  createAsphaltMaps,
+  createBrickMaps,
+  createConcreteMaps,
+  createFacadeWindowsTexture,
   createGraffitiTexture,
   createMonitorScreenTexture,
   createPosterTexture,
   createReceiptTexture,
-  createSidewalkTexture,
+  createSidewalkMaps,
   createStorefrontReflectionTexture,
 } from '../utils/canvasTextures';
 import {
@@ -30,9 +39,9 @@ function buildLowPolySedan(x: number, z: number, rotY: number, colorHex: number)
   const g = new THREE.Group();
   g.position.set(x, 0, z);
   g.rotation.y = rotY;
-  const bodyMat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.45, metalness: 0.4 });
-  const glassMat = new THREE.MeshStandardMaterial({ color: 0x0c131c, roughness: 0.2, metalness: 0.8 });
-  const wheelMat = new THREE.MeshStandardMaterial({ color: 0x0c0e11, roughness: 0.92 });
+  const bodyMat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.28, metalness: 0.65 });
+  const glassMat = new THREE.MeshStandardMaterial({ color: 0x0a121b, roughness: 0.08, metalness: 0.92 });
+  const wheelMat = new THREE.MeshStandardMaterial({ color: 0x0c0e11, roughness: 0.88 });
 
   const chassis = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.62, 4.2), bodyMat);
   chassis.position.y = 0.56;
@@ -44,6 +53,26 @@ function buildLowPolySedan(x: number, z: number, rotY: number, colorHex: number)
   const win = new THREE.Mesh(new THREE.BoxGeometry(1.72, 0.36, 1.85), glassMat);
   win.position.set(0, 1.14, -0.15);
   g.add(chassis, cabin, win);
+
+  // Subtle parked hazard/taillight glow dots + wet road reflection
+  const tailMat = new THREE.MeshBasicMaterial({ color: 0xd93f3f });
+  const headMat = new THREE.MeshBasicMaterial({ color: 0xe8b97c });
+  for (const side of [-0.66, 0.66] as const) {
+    const tl = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.09, 0.04), tailMat);
+    tl.position.set(side, 0.62, -2.11);
+    const tlHalo = createGlowSprite(0xc83232, 0.55, 0.35);
+    tlHalo.position.set(side, 0.62, -2.18);
+    const hl = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.09, 0.04), headMat);
+    hl.position.set(side, 0.6, 2.11);
+    const hlHalo = createGlowSprite(0xd99b52, 0.65, 0.3);
+    hlHalo.position.set(side, 0.6, 2.2);
+    g.add(tl, tlHalo, hl, hlHalo);
+  }
+  const tailPool = createFloorPool(0xb82e2e, 1.25, 0.9, 0.14);
+  tailPool.position.set(0, 0.015, -2.6);
+  const headPool = createFloorPool(0xd4964f, 1.5, 1.4, 0.16);
+  headPool.position.set(0, 0.015, 2.85);
+  g.add(tailPool, headPool);
 
   const wGeo = new THREE.CylinderGeometry(0.32, 0.32, 0.24, 10);
   wGeo.rotateZ(Math.PI / 2);
@@ -60,26 +89,54 @@ function buildLowPolySedan(x: number, z: number, rotY: number, colorHex: number)
   return g;
 }
 
-function buildStreetlamp(x: number, z: number, color = 0xe08e3f, intensity = 5.5): {
+function buildStreetlamp(x: number, z: number, color = 0xe08e3f, intensity = 6.2): {
   group: THREE.Group;
   light: THREE.PointLight;
   bulbMat: THREE.MeshBasicMaterial;
+  halo: THREE.Sprite;
+  cone: THREE.Mesh;
+  pool: THREE.Mesh;
 } {
   const group = new THREE.Group();
   group.position.set(x, 0, z);
-  const iron = new THREE.MeshStandardMaterial({ color: 0x1c1f24, metalness: 0.65, roughness: 0.55 });
-  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.09, 5.2, 8), iron);
+  const armDir = z < 0 ? 1 : -1;
+  const bulbZ = armDir * 1.05;
+
+  const iron = new THREE.MeshStandardMaterial({ color: 0x1e2228, metalness: 0.72, roughness: 0.42 });
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.095, 5.2, 8), iron);
   pole.position.y = 2.6;
   const arm = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 1.2), iron);
-  arm.position.set(0, 5.15, z < 0 ? 0.55 : -0.55);
+  arm.position.set(0, 5.15, armDir * 0.55);
   const bulbMat = new THREE.MeshBasicMaterial({ color });
   const bulb = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.09, 0.2), bulbMat);
-  bulb.position.set(0, 5.06, z < 0 ? 1.05 : -1.05);
+  bulb.position.set(0, 5.06, bulbZ);
   group.add(pole, arm, bulb);
 
-  const light = createAccentPointLight(color, intensity, 16, 0, 4.8, z < 0 ? 1.05 : -1.05, 1.7);
+  // Soft sodium halo around fixture
+  const halo = createGlowSprite(color, 2.35, 0.48);
+  halo.position.set(0, 4.98, bulbZ);
+  group.add(halo);
+
+  // Volumetric hazy light cone descending through rain drizzle
+  const cone = createVolumetricCone({
+    color,
+    height: 4.9,
+    topRadius: 0.24,
+    bottomRadius: 2.95,
+    opacity: 0.125,
+    softness: 1.65,
+  });
+  cone.position.set(0, 5.0, bulbZ);
+  group.add(cone);
+
+  // Ground wet specular pool decal
+  const pool = createFloorPool(color, 3.2, 3.0, 0.22);
+  pool.position.set(0, 0.014, bulbZ);
+  group.add(pool);
+
+  const light = createAccentPointLight(color, intensity, 17, 0, 4.8, bulbZ, 1.65);
   group.add(light);
-  return { group, light, bulbMat };
+  return { group, light, bulbMat, halo, cone, pool };
 }
 
 export function buildStreetScene(
@@ -95,31 +152,71 @@ export function buildStreetScene(
   const triggers: TriggerVolume[] = [];
 
   const lighting = new LightingRig({
-    background: 0x070b11,
-    fogColor: 0x0c1118,
-    fogDensity: 0.048,
-    ambientColor: 0x192330,
-    ambientIntensity: 0.52,
-    hemiSky: 0x3a4d66,
-    hemiGround: 0x151414,
-    hemiIntensity: 0.5,
-    keyColor: 0x526b8c,
-    keyIntensity: 1.25,
+    background: 0x060a10,
+    fogColor: 0x0b1018,
+    fogDensity: 0.05,
+    ambientColor: 0x16202e,
+    ambientIntensity: 0.38,
+    hemiSky: 0x3b5270,
+    hemiGround: 0x151313,
+    hemiIntensity: 0.45,
+    keyColor: 0x5d7ba3,
+    keyIntensity: 1.45,
     keyPosition: [-6, 14, -8],
     keyTarget: [2, 0, 1],
     shadowBounds: 18,
+    rimColor: 0x8e5f34,
+    rimIntensity: 0.3,
+    rimPosition: [12, 4, 6],
   });
   root.add(lighting.group);
 
-  const asphaltMat = new THREE.MeshStandardMaterial({ map: createAsphaltTexture(7, 2), roughness: 0.55, metalness: 0.12 });
-  const sidewalkMat = new THREE.MeshStandardMaterial({ map: createSidewalkTexture(7, 1), roughness: 0.8 });
-  const brickMat = new THREE.MeshStandardMaterial({ map: createBrickTexture(6, 3), roughness: 0.9 });
-  const concreteMat = new THREE.MeshStandardMaterial({ map: createConcreteTexture(2, 2), roughness: 0.9 });
+  const asphaltMaps = createAsphaltMaps(7, 2);
+  const sidewalkMaps = createSidewalkMaps(7, 1);
+  const brickMaps = createBrickMaps(6, 3);
+  const concreteMaps = createConcreteMaps(2, 2);
+
+  // Glossy wet asphalt puddles driven by high-contrast roughnessMap
+  const asphaltMat = new THREE.MeshStandardMaterial({
+    map: asphaltMaps.map,
+    normalMap: asphaltMaps.normalMap,
+    normalScale: new THREE.Vector2(1.0, 1.0),
+    roughnessMap: asphaltMaps.roughnessMap,
+    roughness: 0.92,
+    metalness: 0.24,
+  });
+  const sidewalkMat = new THREE.MeshStandardMaterial({
+    map: sidewalkMaps.map,
+    normalMap: sidewalkMaps.normalMap,
+    normalScale: new THREE.Vector2(0.9, 0.9),
+    roughnessMap: sidewalkMaps.roughnessMap,
+    roughness: 0.92,
+    metalness: 0.1,
+  });
+  const brickMat = new THREE.MeshStandardMaterial({
+    map: brickMaps.map,
+    normalMap: brickMaps.normalMap,
+    normalScale: new THREE.Vector2(1.15, 1.15),
+    roughnessMap: brickMaps.roughnessMap,
+    roughness: 0.96,
+  });
+  const concreteMat = new THREE.MeshStandardMaterial({
+    map: concreteMaps.map,
+    normalMap: concreteMaps.normalMap,
+    roughnessMap: concreteMaps.roughnessMap,
+    roughness: 0.94,
+  });
 
   // Road & sidewalks (36m x 10m)
   addFloorPlane(root, 'str_road', 0, 0, 0, 38, 6.4, asphaltMat);
-  addFloorPlane(root, 'str_walk_n', 0, 0.02, -4.1, 38, 1.9, sidewalkMat);
-  addFloorPlane(root, 'str_walk_s', 0, 0.02, 4.1, 38, 1.9, sidewalkMat);
+  addFloorPlane(root, 'str_walk_n', 0, 0.025, -4.1, 38, 1.9, sidewalkMat);
+  addFloorPlane(root, 'str_walk_s', 0, 0.025, 4.1, 38, 1.9, sidewalkMat);
+
+  // Curb lip edges separating wet road from raised sidewalks
+  const curbMat = new THREE.MeshStandardMaterial({ color: 0x383d44, roughness: 0.78, metalness: 0.08 });
+  addWallBox(root, colliders, 'str_curb_n', 0, 0.015, -3.14, 38, 0.04, 0.12, curbMat, { collide: false });
+  addWallBox(root, colliders, 'str_curb_s_l', -12.2, 0.015, 3.14, 12.2, 0.04, 0.12, curbMat, { collide: false });
+  addWallBox(root, colliders, 'str_curb_s_r', 9.2, 0.015, 3.14, 18.2, 0.04, 0.12, curbMat, { collide: false });
 
   // North brick facade (doorway opening at X in [10.8, 12.2] for office rear door)
   addWallBox(root, colliders, 'str_facade_n_l', -3.6, 5.2, -5.2, 28.8, 10.4, 0.4, brickMat);
@@ -169,15 +266,42 @@ export function buildStreetScene(
     new THREE.PlaneGeometry(3.2, 2.2),
     new THREE.MeshStandardMaterial({
       map: createStorefrontReflectionTexture(),
-      emissive: 0x164a4f,
-      emissiveIntensity: 0.6,
-      roughness: 0.12,
-      metalness: 0.7,
+      emissive: 0x1a5a61,
+      emissiveIntensity: 0.72,
+      roughness: 0.06,
+      metalness: 0.82,
     }),
   );
   reflectionMesh.position.set(1.2, 1.48, -4.96);
   root.add(reflectionMesh);
-  root.add(createAccentPointLight(0x3ad0c6, 1.2, 5.2, 1.2, 1.8, -4.0));
+  root.add(createAccentPointLight(0x3ad0c6, 1.55, 5.8, 1.2, 1.8, -4.0));
+
+  const storePool = createFloorPool(0x3ad0c6, 2.35, 1.45, 0.22);
+  storePool.position.set(1.2, 0.036, -4.05);
+  root.add(storePool);
+
+  // Upper facade apartment windows (gives depth & vertical New York skyline scale)
+  const winTex = createFacadeWindowsTexture();
+  const winFacadeMat = new THREE.MeshStandardMaterial({
+    map: winTex,
+    emissive: 0x806a4d,
+    emissiveMap: winTex,
+    emissiveIntensity: 0.35,
+    transparent: true,
+    roughness: 0.14,
+    metalness: 0.75,
+  });
+  for (const wx of [-9.5, -1.5, 6.2]) {
+    const wf = new THREE.Mesh(new THREE.PlaneGeometry(6.8, 3.6), winFacadeMat);
+    wf.position.set(wx, 6.4, -4.96);
+    root.add(wf);
+  }
+  for (const wx of [-10.5, 5.8, 12.6]) {
+    const wf = new THREE.Mesh(new THREE.PlaneGeometry(6.8, 3.6), winFacadeMat);
+    wf.position.set(wx, 6.4, 4.96);
+    wf.rotation.y = Math.PI;
+    root.add(wf);
+  }
 
   // Decorative dark posters
   const poster1 = new THREE.Mesh(
@@ -242,8 +366,50 @@ export function buildStreetScene(
   kioskScreen.rotation.y = Math.PI;
   kioskGroup.add(kioskBody, kioskScreen);
   root.add(kioskGroup);
-  root.add(createAccentPointLight(0xd99b43, 2.4, 6.2, 4.5, 1.65, 3.2));
+  const kioskHalo = createGlowSprite(0xd99b43, 1.15, 0.3);
+  kioskHalo.position.set(4.5, 1.42, 3.72);
+  const kioskPool = createFloorPool(0xd99b43, 1.9, 1.75, 0.24);
+  kioskPool.position.set(4.5, 0.036, 3.25);
+  root.add(kioskHalo, kioskPool);
+  root.add(createAccentPointLight(0xd99b43, 2.75, 6.8, 4.5, 1.65, 3.2));
   colliders.push(createAABBFromCenter('str_kiosk_col', 4.5, 1.0, 4.15, 1.0, 2.0, 0.72, true, false));
+
+  // Alley cool strip overhead light cone + halo
+  const alleyCone = createVolumetricCone({ color: 0x88a7a8, height: 3.4, topRadius: 0.2, bottomRadius: 2.2, opacity: 0.1 });
+  alleyCone.position.set(-3.0, 3.7, 8.2);
+  root.add(alleyCone);
+
+  // Night drizzle rain streaks + puddle ripples + drifting alley/street mist wisps
+  const rain = createRainSystem({
+    count: 420,
+    bounds: [32, 9.5, 13],
+    center: [0, 4.5, 0.5],
+    color: 0x8fb0cf,
+    opacity: 0.22,
+  });
+  root.add(rain.object);
+
+  const ripples = createPuddleRipples([
+    [-8.2, -1.6], [-5.4, 0.8], [-2.1, -0.7], [0.4, 1.7],
+    [2.8, -1.2], [5.1, 0.9], [7.6, -1.8], [9.8, 0.6],
+    [-3.0, 6.8], [-3.4, 8.9],
+  ]);
+  root.add(ripples.object);
+
+  const mist = createMistWisps({
+    positions: [
+      [-11.2, 0.9, -0.6],
+      [-3.1, 0.85, 7.6],
+      [-2.8, 0.9, 10.2],
+      [6.8, 0.8, -1.6],
+      [11.6, 0.95, -2.5],
+    ],
+    color: 0x566c82,
+    size: 4.8,
+    opacity: 0.18,
+    driftSpeed: 0.22,
+  });
+  root.add(mist.object);
 
   // Rear corporate service door + airlock lobby & elevator (North wall at X=11.5)
   const exitDoor = createDoorAssembly(root, colliders, 'door_str_exit', 11.5, -5.2, 0, 1.32, 2.25);
@@ -387,9 +553,20 @@ export function buildStreetScene(
     id: 'scene_street',
     root,
     lighting,
-    background: 0x070b11,
-    fogColor: 0x0c1118,
-    fogDensity: 0.048,
+    background: 0x060a10,
+    fogColor: 0x0b1018,
+    fogDensity: 0.05,
+    envConfig: {
+      skyColor: 0x0a1320,
+      groundColor: 0x101318,
+      ceilingColor: 0x152233,
+      accentA: { color: 0xe08e3f, pos: [-4, 4, 2], scale: [4, 0.4, 2], intensity: 3.0 },
+      accentB: { color: 0x3ad0c6, pos: [2, 1.6, -6], scale: [2.5, 1.8, 0.3], intensity: 2.2 },
+      accentC: { color: 0x6286b0, pos: [5, 5, -4], scale: [6, 1.2, 2], intensity: 1.8 },
+    },
+    envIntensity: 0.72,
+    bloomStrength: 0.38,
+    bloomThreshold: 0.74,
     colliders,
     interactables,
     triggers,
@@ -401,7 +578,15 @@ export function buildStreetScene(
         exitDoor.setOpen(true);
       }
     },
-    update: (dt) => {
+    update: (dt, elapsed) => {
+      rain.update(dt, elapsed);
+      ripples.update(dt, elapsed);
+      mist.update(dt, elapsed);
+      (lamp1.cone.material as THREE.ShaderMaterial).uniforms['uTime'].value = elapsed;
+      (lamp2.cone.material as THREE.ShaderMaterial).uniforms['uTime'].value = elapsed;
+      (distantLamp.cone.material as THREE.ShaderMaterial).uniforms['uTime'].value = elapsed;
+      (alleyCone.material as THREE.ShaderMaterial).uniforms['uTime'].value = elapsed;
+
       // Distant silhouette lamp blink sequence
       if (silhouetteState === 'showing') {
         silhouetteTimer += dt;
@@ -410,14 +595,20 @@ export function buildStreetScene(
           silhouetteTimer = 0;
           distantLamp.light.intensity = 0.2;
           distantLamp.bulbMat.color.setHex(0x1f1912);
+          distantLamp.halo.visible = false;
+          distantLamp.cone.visible = false;
+          distantLamp.pool.visible = false;
           silhouette.visible = false;
         }
       } else if (silhouetteState === 'blink_off') {
         silhouetteTimer += dt;
         if (silhouetteTimer >= 0.6) {
           silhouetteState = 'done';
-          distantLamp.light.intensity = 5.8;
+          distantLamp.light.intensity = 6.2;
           distantLamp.bulbMat.color.setHex(0xe08e3f);
+          distantLamp.halo.visible = true;
+          distantLamp.cone.visible = true;
+          distantLamp.pool.visible = true;
           if (stateRef && !stateRef.flags['str_saw_silhouette']) {
             stateRef.flags['str_saw_silhouette'] = true;
             stateRef.psychLevel = Math.max(stateRef.psychLevel, 2) as 0 | 1 | 2 | 3;

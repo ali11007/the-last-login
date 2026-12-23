@@ -6,7 +6,7 @@ import type { Interactable } from '../scenes/SceneBuilder';
 export class InteractionSystem {
   private bus: EventBus;
   private currentTarget: Interactable | null = null;
-  private highlightedMats = new Map<THREE.MeshStandardMaterial, number>();
+  private highlightedMats = new Map<THREE.MeshStandardMaterial, { color: number; intensity: number }>();
   private readonly tmpVec = new THREE.Vector3();
   private readonly camFwd = new THREE.Vector3();
 
@@ -83,7 +83,10 @@ export class InteractionSystem {
     if (!item?.highlightMeshes) return;
     for (const mesh of item.highlightMeshes) {
       if (mesh.material instanceof THREE.MeshStandardMaterial) {
-        this.highlightedMats.set(mesh.material, mesh.material.emissiveIntensity);
+        this.highlightedMats.set(mesh.material, {
+          color: mesh.material.emissive.getHex(),
+          intensity: mesh.material.emissiveIntensity,
+        });
         mesh.material.emissive.setHex(0x2a5a64);
         mesh.material.emissiveIntensity = 0.55;
       }
@@ -92,7 +95,8 @@ export class InteractionSystem {
 
   private clearHighlight(): void {
     for (const [mat, prev] of this.highlightedMats.entries()) {
-      mat.emissiveIntensity = prev;
+      mat.emissive.setHex(prev.color);
+      mat.emissiveIntensity = prev.intensity;
     }
     this.highlightedMats.clear();
   }

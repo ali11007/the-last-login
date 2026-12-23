@@ -12,6 +12,7 @@ import { InputManager } from './InputManager';
 import { AssetLoader } from '../graphics/AssetLoader';
 import { CameraRig } from '../graphics/CameraRig';
 import { SceneManager } from '../graphics/SceneManager';
+import { PostProcessPipeline } from '../graphics/VisualEffects';
 import { PlayerController } from '../entities/PlayerController';
 import { InteractionSystem } from '../systems/InteractionSystem';
 import { PuzzleSystem } from '../systems/PuzzleSystem';
@@ -27,6 +28,7 @@ export class GameEngine {
   private input: InputManager;
   private assetLoader = new AssetLoader();
   private cameraRig: CameraRig;
+  private postProcess: PostProcessPipeline;
   private player = new PlayerController();
   private sceneManager: SceneManager;
   private interaction = new InteractionSystem(this.bus);
@@ -71,7 +73,7 @@ export class GameEngine {
       },
     });
 
-    this.sceneManager = new SceneManager(this.bus, this.assetLoader, {
+    this.sceneManager = new SceneManager(this.renderer, this.bus, this.assetLoader, {
       onMount: (scene) => {
         // Ensure persistent Elliot model sits inside active scene graph
         if (this.player.group.parent) {
@@ -83,6 +85,10 @@ export class GameEngine {
         this.cameraRig.clearOverrideImmediate();
         this.cameraRig.snapToPlayer(this.player.getPosition(), scene.colliders);
         this.interaction.clear();
+
+        if (this.postProcess) {
+          this.postProcess.setBloom(scene.bloomStrength ?? 0.32, scene.bloomThreshold ?? 0.78, 0.42);
+        }
 
         if (scene.id === 'scene_street') {
           this.bus.emit('objective:whisper', { text: 'ACT II — MERCER STREET' });
@@ -104,6 +110,14 @@ export class GameEngine {
         this.cameraRig.snapToPlayer(this.player.getPosition(), this.sceneManager.current?.colliders ?? []);
       },
     });
+
+    this.postProcess = new PostProcessPipeline(
+      this.renderer,
+      this.sceneManager.threeScene,
+      this.cameraRig.camera,
+      window.innerWidth,
+      window.innerHeight,
+    );
 
     this.input = new InputManager(canvas, {
       onPointerLockChange: (locked) => {
@@ -177,6 +191,9 @@ export class GameEngine {
         this.setMode('CHOICE');
       }
     });
+    this.bus.on('psych:vignette', (p) => {
+      this.postProcess.triggerPsychPulse(p.intensity, p.color);
+    });
     this.bus.on('elevator:update', (p) => {
       this.elevatorActive = p.active;
       this.cameraRig.setShake(p.active ? 0.012 : 0);
@@ -230,6 +247,7 @@ export class GameEngine {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     this.renderer.setSize(w, h);
     this.cameraRig.resize(w, h);
+    this.postProcess.resize(w, h);
   };
 
   private setMode(next: GameMode): void {
@@ -434,7 +452,7 @@ export class GameEngine {
     }
 
     this.input.endFrame();
-    this.renderer.render(this.sceneManager.threeScene, this.cameraRig.camera);
+    this.postProcess.render(dt, this.elapsed, this.state.psychLevel, this.sceneManager.threeScene, this.cameraRig.camera);
   };
 
   dispose(): void {
@@ -445,6 +463,7 @@ export class GameEngine {
     this.renderer.domElement.removeEventListener('mousedown', this.handleCanvasClick);
     this.input.dispose();
     this.sceneManager.disposeCurrent();
+    this.postProcess.dispose();
     this.assetLoader.disposeAll();
     this.renderer.dispose();
   }

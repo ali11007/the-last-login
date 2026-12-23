@@ -640,3 +640,813 @@ export function createPosterTexture(
   ctx.fillText(sub, 128, 224);
   return finalizeCardTexture(c);
 }
+
+/* ==================== PROCEDURAL PBR NORMAL & ROUGHNESS MAPS ==================== */
+
+export interface PBRMapSet {
+  map: THREE.CanvasTexture;
+  normalMap: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
+  emissiveMap?: THREE.CanvasTexture;
+}
+
+/**
+ * Generates a tileable tangent-space normal map via 3x3 Sobel gradients from a grayscale height canvas.
+ */
+function createNormalMapFromHeight(
+  heightCanvas: HTMLCanvasElement,
+  strength: number,
+  repeatX: number,
+  repeatY: number,
+): THREE.CanvasTexture {
+  const w = heightCanvas.width;
+  const h = heightCanvas.height;
+  const srcCtx = heightCanvas.getContext('2d');
+  if (!srcCtx) throw new Error('Could not read height canvas context');
+  const src = srcCtx.getImageData(0, 0, w, h).data;
+
+  const [out, outCtx] = makeCanvas(w, h);
+  const dst = outCtx.createImageData(w, h);
+  const d = dst.data;
+
+  const sample = (x: number, y: number): number => {
+    const wx = ((x % w) + w) % w;
+    const wy = ((y % h) + h) % h;
+    return src[(wy * w + wx) * 4] / 255;
+  };
+
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const tl = sample(x - 1, y - 1);
+      const t = sample(x, y - 1);
+      const tr = sample(x + 1, y - 1);
+      const l = sample(x - 1, y);
+      const r = sample(x + 1, y);
+      const bl = sample(x - 1, y + 1);
+      const b = sample(x, y + 1);
+      const br = sample(x + 1, y + 1);
+
+      const dx = (tr + 2 * r + br - (tl + 2 * l + bl)) * strength;
+      const dy = (bl + 2 * b + br - (tl + 2 * t + tr)) * strength;
+      const dz = 1.0;
+      const invLen = 1 / Math.hypot(dx, dy, dz);
+
+      const idx = (y * w + x) * 4;
+      d[idx] = Math.round((-dx * invLen * 0.5 + 0.5) * 255);
+      d[idx + 1] = Math.round((-dy * invLen * 0.5 + 0.5) * 255);
+      d[idx + 2] = Math.round((dz * invLen * 0.5 + 0.5) * 255);
+      d[idx + 3] = 255;
+    }
+  }
+  outCtx.putImageData(dst, 0, 0);
+  return finalizeTiledTexture(out, repeatX, repeatY, false);
+}
+
+function finalizeLinearTiled(canvas: HTMLCanvasElement, rx: number, ry: number): THREE.CanvasTexture {
+  return finalizeTiledTexture(canvas, rx, ry, false);
+}
+
+export function createPlasterMaps(rx = 3, ry = 1): PBRMapSet {
+  const [c, ctx] = makeCanvas(512, 512);
+  const [hc, hctx] = makeCanvas(256, 256);
+  const [rc, rctx] = makeCanvas(256, 256);
+
+  ctx.fillStyle = '#4c525a';
+  ctx.fillRect(0, 0, 512, 512);
+  hctx.fillStyle = '#808080';
+  hctx.fillRect(0, 0, 256, 256);
+  rctx.fillStyle = '#e0e0e0';
+  rctx.fillRect(0, 0, 256, 256);
+
+  const rng = createRng(101);
+  for (let i = 0; i < 80; i++) {
+    const x = rng() * 512;
+    const y = rng() * 512;
+    const rad = 18 + rng() * 90;
+    const dark = rng() > 0.5;
+    const g = ctx.createRadialGradient(x, y, 2, x, y, rad);
+    g.addColorStop(0, dark ? 'rgba(18,22,28,0.18)' : 'rgba(105,112,122,0.12)');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+
+    const hg = hctx.createRadialGradient(x * 0.5, y * 0.5, 1, x * 0.5, y * 0.5, rad * 0.5);
+    hg.addColorStop(0, dark ? 'rgba(60,60,60,0.35)' : 'rgba(195,195,195,0.28)');
+    hg.addColorStop(1, 'rgba(128,128,128,0)');
+    hctx.fillStyle = hg;
+    hctx.fillRect((x - rad) * 0.5, (y - rad) * 0.5, rad, rad);
+
+    rctx.fillStyle = dark ? 'rgba(245,245,245,0.18)' : 'rgba(180,180,180,0.18)';
+    rctx.fillRect((x - rad * 0.5) * 0.5, (y - rad * 0.5) * 0.5, rad * 0.5, rad * 0.5);
+  }
+  addGrimeNoise(ctx, 512, 512, 102, 0.09, 6500);
+  addGrimeNoise(hctx, 256, 256, 103, 0.16, 4000);
+  // Subtle damp/scuff near floor & ceiling
+  const low = ctx.createLinearGradient(0, 360, 0, 512);
+  low.addColorStop(0, 'rgba(10,12,16,0)');
+  low.addColorStop(1, 'rgba(10,12,16,0.44)');
+  ctx.fillStyle = low;
+  ctx.fillRect(0, 360, 512, 152);
+  const top = ctx.createLinearGradient(0, 0, 0, 90);
+  top.addColorStop(0, 'rgba(8,10,14,0.28)');
+  top.addColorStop(1, 'rgba(8,10,14,0)');
+  ctx.fillStyle = top;
+  ctx.fillRect(0, 0, 512, 90);
+
+  return {
+    map: finalizeTiledTexture(c, rx, ry),
+    normalMap: createNormalMapFromHeight(hc, 1.3, rx, ry),
+    roughnessMap: finalizeLinearTiled(rc, rx, ry),
+  };
+}
+
+export function createWoodFloorMaps(rx = 4, ry = 3): PBRMapSet {
+  const [c, ctx] = makeCanvas(512, 512);
+  const [hc, hctx] = makeCanvas(256, 256);
+  const [rc, rctx] = makeCanvas(256, 256);
+
+  const rng = createRng(202);
+  ctx.fillStyle = '#31241c';
+  ctx.fillRect(0, 0, 512, 512);
+  hctx.fillStyle = '#909090';
+  hctx.fillRect(0, 0, 256, 256);
+  rctx.fillStyle = '#9a9a9a';
+  rctx.fillRect(0, 0, 256, 256);
+
+  const plankH = 64;
+  for (let row = 0; row < 512 / plankH; row++) {
+    const y = row * plankH;
+    const offset = (row % 2) * 140;
+    for (let col = -1; col < 3; col++) {
+      const x = col * 256 + offset;
+      const shade = 40 + Math.floor(rng() * 22);
+      ctx.fillStyle = `rgb(${shade + 14}, ${shade - 1}, ${shade - 15})`;
+      ctx.fillRect(x + 2, y + 2, 252, plankH - 4);
+
+      // Vary satin sheen slightly per plank (worn wood catches moonlight!)
+      const rVal = 115 + Math.floor(rng() * 65);
+      rctx.fillStyle = `rgb(${rVal},${rVal},${rVal})`;
+      rctx.fillRect((x + 2) * 0.5, (y + 2) * 0.5, 126, plankH * 0.5 - 2);
+
+      const hVal = 148 + Math.floor(rng() * 24);
+      hctx.fillStyle = `rgb(${hVal},${hVal},${hVal})`;
+      hctx.fillRect((x + 2) * 0.5, (y + 2) * 0.5, 126, plankH * 0.5 - 2);
+
+      // Grain lines in both color & height
+      ctx.strokeStyle = 'rgba(12, 8, 4, 0.28)';
+      ctx.lineWidth = 1;
+      hctx.strokeStyle = 'rgba(95, 95, 95, 0.45)';
+      hctx.lineWidth = 1;
+      for (let g = 0; g < 7; g++) {
+        const gy = y + 8 + rng() * (plankH - 16);
+        const endShift = (rng() - 0.5) * 4;
+        ctx.beginPath();
+        ctx.moveTo(x + 2, gy);
+        ctx.lineTo(x + 254, gy + endShift);
+        ctx.stroke();
+        hctx.beginPath();
+        hctx.moveTo((x + 2) * 0.5, gy * 0.5);
+        hctx.lineTo((x + 254) * 0.5, (gy + endShift) * 0.5);
+        hctx.stroke();
+      }
+
+      // Vertical seam groove
+      ctx.fillStyle = 'rgba(8,5,3,0.8)';
+      ctx.fillRect(x, y, 2, plankH);
+      hctx.fillStyle = '#202020';
+      hctx.fillRect(x * 0.5, y * 0.5, 2, plankH * 0.5);
+      rctx.fillStyle = '#f0f0f0';
+      rctx.fillRect(x * 0.5, y * 0.5, 2, plankH * 0.5);
+    }
+    // Horizontal seam groove
+    ctx.fillStyle = 'rgba(8,5,3,0.85)';
+    ctx.fillRect(0, y, 512, 3);
+    hctx.fillStyle = '#181818';
+    hctx.fillRect(0, y * 0.5, 256, 2);
+    rctx.fillStyle = '#f0f0f0';
+    rctx.fillRect(0, y * 0.5, 256, 2);
+  }
+  addGrimeNoise(ctx, 512, 512, 203, 0.08, 4200);
+  // Subtle worn specular patches in center of floor tiles
+  for (let i = 0; i < 8; i++) {
+    const gx = rng() * 256;
+    const gy = rng() * 256;
+    const gr = rctx.createRadialGradient(gx, gy, 4, gx, gy, 42);
+    gr.addColorStop(0, 'rgba(65,65,65,0.45)');
+    gr.addColorStop(1, 'rgba(65,65,65,0)');
+    rctx.fillStyle = gr;
+    rctx.fillRect(gx - 42, gy - 42, 84, 84);
+  }
+
+  return {
+    map: finalizeTiledTexture(c, rx, ry),
+    normalMap: createNormalMapFromHeight(hc, 2.2, rx, ry),
+    roughnessMap: finalizeLinearTiled(rc, rx, ry),
+  };
+}
+
+export function createConcreteMaps(rx = 2, ry = 2): PBRMapSet {
+  const [c, ctx] = makeCanvas(512, 512);
+  const [hc, hctx] = makeCanvas(256, 256);
+  const [rc, rctx] = makeCanvas(256, 256);
+
+  ctx.fillStyle = '#2d3138';
+  ctx.fillRect(0, 0, 512, 512);
+  hctx.fillStyle = '#888888';
+  hctx.fillRect(0, 0, 256, 256);
+  rctx.fillStyle = '#d8d8d8';
+  rctx.fillRect(0, 0, 256, 256);
+
+  const rng = createRng(303);
+  for (let i = 0; i < 90; i++) {
+    const x = rng() * 512;
+    const y = rng() * 512;
+    const rad = 16 + rng() * 68;
+    const damp = rng() > 0.65;
+    const g = ctx.createRadialGradient(x, y, 2, x, y, rad);
+    g.addColorStop(0, damp ? 'rgba(12,15,20,0.28)' : 'rgba(84,92,102,0.14)');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+
+    if (damp) {
+      const rg = rctx.createRadialGradient(x * 0.5, y * 0.5, 2, x * 0.5, y * 0.5, rad * 0.5);
+      rg.addColorStop(0, 'rgba(85,85,85,0.55)');
+      rg.addColorStop(1, 'rgba(85,85,85,0)');
+      rctx.fillStyle = rg;
+      rctx.fillRect((x - rad) * 0.5, (y - rad) * 0.5, rad, rad);
+    }
+  }
+  // Slab expansion joints
+  ctx.strokeStyle = 'rgba(10,12,16,0.6)';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(1, 1, 254, 254);
+  ctx.strokeRect(256, 256, 254, 254);
+  hctx.strokeStyle = '#181818';
+  hctx.lineWidth = 2;
+  hctx.strokeRect(0, 0, 127, 127);
+  hctx.strokeRect(128, 128, 127, 127);
+  addGrimeNoise(ctx, 512, 512, 304, 0.12, 7000);
+  addGrimeNoise(hctx, 256, 256, 305, 0.24, 5500);
+
+  return {
+    map: finalizeTiledTexture(c, rx, ry),
+    normalMap: createNormalMapFromHeight(hc, 2.0, rx, ry),
+    roughnessMap: finalizeLinearTiled(rc, rx, ry),
+  };
+}
+
+export function createAsphaltMaps(rx = 7, ry = 2): PBRMapSet {
+  const [c, ctx] = makeCanvas(512, 512);
+  const [hc, hctx] = makeCanvas(256, 256);
+  const [rc, rctx] = makeCanvas(256, 256);
+
+  ctx.fillStyle = '#16191f';
+  ctx.fillRect(0, 0, 512, 512);
+  hctx.fillStyle = '#7e7e7e';
+  hctx.fillRect(0, 0, 256, 256);
+  // Base damp asphalt roughness ~0.78
+  rctx.fillStyle = '#c8c8c8';
+  rctx.fillRect(0, 0, 256, 256);
+
+  const rng = createRng(404);
+  // High-contrast wet puddle patches: darker color + smooth mirror-like roughness + flat height
+  for (let i = 0; i < 16; i++) {
+    const x = rng() * 512;
+    const y = rng() * 512;
+    const rxRad = 36 + rng() * 88;
+    const ryRad = rxRad * (0.55 + rng() * 0.4);
+
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(1, ryRad / rxRad);
+    const g = ctx.createRadialGradient(0, 0, 4, 0, 0, rxRad);
+    g.addColorStop(0, 'rgba(7,9,13,0.68)');
+    g.addColorStop(0.65, 'rgba(9,12,17,0.42)');
+    g.addColorStop(1, 'rgba(9,12,17,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(0, 0, rxRad, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    rctx.save();
+    rctx.translate(x * 0.5, y * 0.5);
+    rctx.scale(1, ryRad / rxRad);
+    const rg = rctx.createRadialGradient(0, 0, 2, 0, 0, rxRad * 0.5);
+    rg.addColorStop(0, 'rgba(18,18,18,0.95)'); // very glossy puddle core!
+    rg.addColorStop(0.7, 'rgba(38,38,38,0.85)');
+    rg.addColorStop(1, 'rgba(200,200,200,0)');
+    rctx.fillStyle = rg;
+    rctx.beginPath();
+    rctx.arc(0, 0, rxRad * 0.5, 0, Math.PI * 2);
+    rctx.fill();
+    rctx.restore();
+
+    hctx.save();
+    hctx.translate(x * 0.5, y * 0.5);
+    hctx.scale(1, ryRad / rxRad);
+    const hg = hctx.createRadialGradient(0, 0, 2, 0, 0, rxRad * 0.5);
+    hg.addColorStop(0, 'rgba(128,128,128,0.9)'); // flat water surface
+    hg.addColorStop(1, 'rgba(128,128,128,0)');
+    hctx.fillStyle = hg;
+    hctx.beginPath();
+    hctx.arc(0, 0, rxRad * 0.5, 0, Math.PI * 2);
+    hctx.fill();
+    hctx.restore();
+  }
+
+  // Fine asphalt grit (only adds micro texture outside flat puddles)
+  for (let i = 0; i < 14000; i++) {
+    const x = rng() * 512;
+    const y = rng() * 512;
+    const shade = 20 + Math.floor(rng() * 42);
+    ctx.fillStyle = `rgb(${shade},${shade + 2},${shade + 6})`;
+    ctx.fillRect(x, y, 2, 2);
+    const hv = 85 + Math.floor(rng() * 88);
+    hctx.fillStyle = `rgba(${hv},${hv},${hv},0.32)`;
+    hctx.fillRect(x * 0.5, y * 0.5, 1.5, 1.5);
+  }
+
+  // Faded double-yellow divider
+  ctx.fillStyle = 'rgba(176, 134, 52, 0.42)';
+  ctx.fillRect(0, 248, 512, 4);
+  ctx.fillRect(0, 258, 512, 4);
+  // Subtle paint wear
+  ctx.fillStyle = 'rgba(20, 24, 30, 0.42)';
+  for (let i = 0; i < 36; i++) {
+    ctx.fillRect(rng() * 512, 247, 4 + rng() * 14, 16);
+  }
+
+  // Tar crack
+  ctx.strokeStyle = 'rgba(5, 6, 8, 0.8)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(80, 40);
+  ctx.lineTo(130, 110);
+  ctx.lineTo(118, 175);
+  ctx.lineTo(165, 220);
+  ctx.stroke();
+  hctx.strokeStyle = '#121212';
+  hctx.lineWidth = 2;
+  hctx.beginPath();
+  hctx.moveTo(40, 20);
+  hctx.lineTo(65, 55);
+  hctx.lineTo(59, 87);
+  hctx.lineTo(82, 110);
+  hctx.stroke();
+
+  return {
+    map: finalizeTiledTexture(c, rx, ry),
+    normalMap: createNormalMapFromHeight(hc, 2.2, rx, ry),
+    roughnessMap: finalizeLinearTiled(rc, rx, ry),
+  };
+}
+
+export function createSidewalkMaps(rx = 7, ry = 1): PBRMapSet {
+  const [c, ctx] = makeCanvas(512, 512);
+  const [hc, hctx] = makeCanvas(256, 256);
+  const [rc, rctx] = makeCanvas(256, 256);
+
+  ctx.fillStyle = '#2d3138';
+  ctx.fillRect(0, 0, 512, 512);
+  hctx.fillStyle = '#181818';
+  hctx.fillRect(0, 0, 256, 256);
+  rctx.fillStyle = '#d0d0d0';
+  rctx.fillRect(0, 0, 256, 256);
+
+  const rng = createRng(505);
+  for (let gy = 0; gy < 4; gy++) {
+    for (let gx = 0; gx < 4; gx++) {
+      const s = 44 + Math.floor(rng() * 16);
+      ctx.fillStyle = `rgb(${s},${s + 2},${s + 6})`;
+      ctx.fillRect(gx * 128 + 3, gy * 128 + 3, 122, 122);
+      hctx.fillStyle = `rgb(${155 + Math.floor(rng() * 20)},${155},${155})`;
+      hctx.fillRect(gx * 64 + 2, gy * 64 + 2, 60, 60);
+      // Damp patches on select flagstones
+      const rv = rng() > 0.6 ? 95 : 185;
+      rctx.fillStyle = `rgb(${rv},${rv},${rv})`;
+      rctx.fillRect(gx * 64 + 2, gy * 64 + 2, 60, 60);
+    }
+  }
+  addGrimeNoise(ctx, 512, 512, 506, 0.11, 6000);
+  addGrimeNoise(hctx, 256, 256, 507, 0.18, 3500);
+
+  return {
+    map: finalizeTiledTexture(c, rx, ry),
+    normalMap: createNormalMapFromHeight(hc, 2.4, rx, ry),
+    roughnessMap: finalizeLinearTiled(rc, rx, ry),
+  };
+}
+
+export function createBrickMaps(rx = 6, ry = 3): PBRMapSet {
+  const [c, ctx] = makeCanvas(512, 512);
+  const [hc, hctx] = makeCanvas(256, 256);
+  const [rc, rctx] = makeCanvas(256, 256);
+
+  ctx.fillStyle = '#1b1716';
+  ctx.fillRect(0, 0, 512, 512);
+  hctx.fillStyle = '#1c1c1c'; // recessed mortar
+  hctx.fillRect(0, 0, 256, 256);
+  rctx.fillStyle = '#f2f2f2'; // matte mortar
+  rctx.fillRect(0, 0, 256, 256);
+
+  const rng = createRng(606);
+  const bh = 32;
+  const bw = 64;
+  for (let row = 0; row < 512 / bh; row++) {
+    const off = (row % 2) * (bw / 2);
+    for (let col = -1; col < 512 / bw + 1; col++) {
+      const r = 64 + Math.floor(rng() * 34);
+      const g = 36 + Math.floor(rng() * 18);
+      const b = 32 + Math.floor(rng() * 14);
+      ctx.fillStyle = `rgb(${r},${g},${b})`;
+      ctx.fillRect(col * bw + off + 2, row * bh + 2, bw - 4, bh - 4);
+
+      const hv = 165 + Math.floor(rng() * 45);
+      hctx.fillStyle = `rgb(${hv},${hv},${hv})`;
+      hctx.fillRect((col * bw + off + 2) * 0.5, (row * bh + 2) * 0.5, (bw - 4) * 0.5, (bh - 4) * 0.5);
+
+      const rv = 175 + Math.floor(rng() * 55);
+      rctx.fillStyle = `rgb(${rv},${rv},${rv})`;
+      rctx.fillRect((col * bw + off + 2) * 0.5, (row * bh + 2) * 0.5, (bw - 4) * 0.5, (bh - 4) * 0.5);
+    }
+  }
+  addGrimeNoise(ctx, 512, 512, 607, 0.14, 5500);
+  // Subtle rain streaks darkening brick vertically
+  for (let i = 0; i < 18; i++) {
+    const sx = rng() * 512;
+    const sg = ctx.createLinearGradient(0, 0, 0, 512);
+    sg.addColorStop(0, 'rgba(8,8,10,0.34)');
+    sg.addColorStop(1, 'rgba(8,8,10,0.06)');
+    ctx.fillStyle = sg;
+    ctx.fillRect(sx, 0, 6 + rng() * 14, 512);
+    rctx.fillStyle = 'rgba(110,110,110,0.35)';
+    rctx.fillRect(sx * 0.5, 0, 5, 256);
+  }
+
+  return {
+    map: finalizeTiledTexture(c, rx, ry),
+    normalMap: createNormalMapFromHeight(hc, 2.8, rx, ry),
+    roughnessMap: finalizeLinearTiled(rc, rx, ry),
+  };
+}
+
+export function createCarpetMaps(rx = 7, ry = 5): PBRMapSet {
+  const [c, ctx] = makeCanvas(512, 512);
+  const [hc, hctx] = makeCanvas(256, 256);
+  const [rc, rctx] = makeCanvas(256, 256);
+
+  const rng = createRng(707);
+  for (let y = 0; y < 2; y++) {
+    for (let x = 0; x < 2; x++) {
+      ctx.fillStyle = (x + y) % 2 === 0 ? '#2b3037' : '#323840';
+      ctx.fillRect(x * 256, y * 256, 256, 256);
+      hctx.fillStyle = (x + y) % 2 === 0 ? '#787878' : '#8a8a8a';
+      hctx.fillRect(x * 128, y * 128, 128, 128);
+    }
+  }
+  rctx.fillStyle = '#ebebeb';
+  rctx.fillRect(0, 0, 256, 256);
+  // Subtle carpet tile seam
+  ctx.strokeStyle = 'rgba(14,17,22,0.45)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(1, 1, 254, 254);
+  ctx.strokeRect(256, 256, 254, 254);
+
+  for (let i = 0; i < 15000; i++) {
+    const x = rng() * 512;
+    const y = rng() * 512;
+    const s = rng() > 0.5 ? 64 : 24;
+    ctx.fillStyle = `rgba(${s},${s + 4},${s + 9},0.22)`;
+    ctx.fillRect(x, y, 2, 2);
+    const hv = rng() > 0.5 ? 165 : 95;
+    hctx.fillStyle = `rgba(${hv},${hv},${hv},0.35)`;
+    hctx.fillRect(x * 0.5, y * 0.5, 1.5, 1.5);
+  }
+
+  return {
+    map: finalizeTiledTexture(c, rx, ry),
+    normalMap: createNormalMapFromHeight(hc, 1.35, rx, ry),
+    roughnessMap: finalizeLinearTiled(rc, rx, ry),
+  };
+}
+
+export function createCeilingTileMaps(rx = 7, ry = 5): PBRMapSet {
+  const [c, ctx] = makeCanvas(512, 512);
+  const [hc, hctx] = makeCanvas(256, 256);
+  const [rc, rctx] = makeCanvas(256, 256);
+
+  ctx.fillStyle = '#3d434a';
+  ctx.fillRect(0, 0, 512, 512);
+  hctx.fillStyle = '#a8a8a8';
+  hctx.fillRect(0, 0, 256, 256);
+  rctx.fillStyle = '#e6e6e6';
+  rctx.fillRect(0, 0, 256, 256);
+
+  ctx.strokeStyle = '#1e2228';
+  ctx.lineWidth = 5;
+  hctx.strokeStyle = '#181818';
+  hctx.lineWidth = 3;
+  rctx.strokeStyle = '#707070';
+  rctx.lineWidth = 3;
+  for (let y = 0; y < 4; y++) {
+    for (let x = 0; x < 4; x++) {
+      ctx.strokeRect(x * 128 + 2, y * 128 + 2, 124, 124);
+      hctx.strokeRect(x * 64 + 1, y * 64 + 1, 62, 62);
+      rctx.strokeRect(x * 64 + 1, y * 64 + 1, 62, 62);
+    }
+  }
+  addGrimeNoise(ctx, 512, 512, 808, 0.08, 4000);
+  addGrimeNoise(hctx, 256, 256, 809, 0.14, 2800);
+
+  return {
+    map: finalizeTiledTexture(c, rx, ry),
+    normalMap: createNormalMapFromHeight(hc, 2.2, rx, ry),
+    roughnessMap: finalizeLinearTiled(rc, rx, ry),
+  };
+}
+
+export function createFabricMaps(rx = 2, ry = 1): PBRMapSet {
+  const [c, ctx] = makeCanvas(256, 256);
+  const [hc, hctx] = makeCanvas(256, 256);
+  const [rc, rctx] = makeCanvas(256, 256);
+
+  ctx.fillStyle = '#444a52';
+  ctx.fillRect(0, 0, 256, 256);
+  hctx.fillStyle = '#808080';
+  hctx.fillRect(0, 0, 256, 256);
+  rctx.fillStyle = '#ececec';
+  rctx.fillRect(0, 0, 256, 256);
+
+  ctx.strokeStyle = 'rgba(20,24,28,0.28)';
+  hctx.strokeStyle = '#b4b4b4';
+  ctx.lineWidth = 1;
+  hctx.lineWidth = 1;
+  for (let i = 0; i < 256; i += 4) {
+    ctx.beginPath();
+    ctx.moveTo(i, 0);
+    ctx.lineTo(i, 256);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(0, i);
+    ctx.lineTo(256, i);
+    ctx.stroke();
+    hctx.beginPath();
+    hctx.moveTo(i, 0);
+    hctx.lineTo(i, 256);
+    hctx.stroke();
+  }
+
+  return {
+    map: finalizeTiledTexture(c, rx, ry),
+    normalMap: createNormalMapFromHeight(hc, 1.3, rx, ry),
+    roughnessMap: finalizeLinearTiled(rc, rx, ry),
+  };
+}
+
+export function createServerFloorMaps(rx = 5, ry = 7): PBRMapSet {
+  const [c, ctx] = makeCanvas(512, 512);
+  const [hc, hctx] = makeCanvas(256, 256);
+  const [rc, rctx] = makeCanvas(256, 256);
+
+  ctx.fillStyle = '#1b212a';
+  ctx.fillRect(0, 0, 512, 512);
+  hctx.fillStyle = '#b8b8b8';
+  hctx.fillRect(0, 0, 256, 256);
+  // Sleek brushed metallic tile surface catches crisp blue/cyan/amber reflections
+  rctx.fillStyle = '#585858';
+  rctx.fillRect(0, 0, 256, 256);
+
+  for (let ty = 0; ty < 2; ty++) {
+    for (let tx = 0; tx < 2; tx++) {
+      const bx = tx * 256;
+      const by = ty * 256;
+      ctx.strokeStyle = '#3b4553';
+      ctx.lineWidth = 5;
+      ctx.strokeRect(bx + 2, by + 2, 252, 252);
+      hctx.strokeStyle = '#181818';
+      hctx.lineWidth = 3;
+      hctx.strokeRect(bx * 0.5 + 1, by * 0.5 + 1, 126, 126);
+      rctx.strokeStyle = '#303030';
+      rctx.lineWidth = 3;
+      rctx.strokeRect(bx * 0.5 + 1, by * 0.5 + 1, 126, 126);
+
+      // Perforated grid recesses
+      ctx.fillStyle = '#090c10';
+      hctx.fillStyle = '#101010';
+      rctx.fillStyle = '#f0f0f0';
+      for (let py = 24; py < 236; py += 22) {
+        for (let px = 24; px < 236; px += 22) {
+          ctx.fillRect(bx + px, by + py, 10, 10);
+          hctx.fillRect((bx + px) * 0.5, (by + py) * 0.5, 5, 5);
+          rctx.fillRect((bx + px) * 0.5, (by + py) * 0.5, 5, 5);
+        }
+      }
+    }
+  }
+  addGrimeNoise(ctx, 512, 512, 909, 0.06, 2500);
+
+  return {
+    map: finalizeTiledTexture(c, rx, ry),
+    normalMap: createNormalMapFromHeight(hc, 2.8, rx, ry),
+    roughnessMap: finalizeLinearTiled(rc, rx, ry),
+  };
+}
+
+export function createServerRackMaps(): PBRMapSet {
+  const [c, ctx] = makeCanvas(256, 512);
+  const [e, ectx] = makeCanvas(256, 512);
+  const [hc, hctx] = makeCanvas(256, 512);
+  const [rc, rctx] = makeCanvas(256, 512);
+
+  ctx.fillStyle = '#11161d';
+  ctx.fillRect(0, 0, 256, 512);
+  ectx.fillStyle = '#000000';
+  ectx.fillRect(0, 0, 256, 512);
+  hctx.fillStyle = '#606060';
+  hctx.fillRect(0, 0, 256, 512);
+  rctx.fillStyle = '#707070';
+  rctx.fillRect(0, 0, 256, 512);
+
+  const rng = createRng(950);
+  for (let y = 16; y < 496; y += 22) {
+    ctx.fillStyle = '#1b222c';
+    ctx.fillRect(14, y, 228, 16);
+    hctx.fillStyle = '#d4d4d4';
+    hctx.fillRect(14, y, 228, 16);
+
+    ctx.fillStyle = '#0b0f14';
+    ctx.fillRect(22, y + 4, 145, 8);
+    hctx.fillStyle = '#202020';
+    hctx.fillRect(22, y + 4, 145, 8);
+
+    // Vent slats
+    ctx.fillStyle = '#070a0e';
+    for (let vx = 26; vx < 160; vx += 10) {
+      ctx.fillRect(vx, y + 4, 4, 8);
+    }
+
+    // Crisp glowing emissive-only LEDs so bloom catches only the LED dots!
+    const c1 = rng() > 0.7 ? '#f0a642' : rng() > 0.4 ? '#5596ff' : '#4fe08f';
+    ctx.fillStyle = c1;
+    ctx.fillRect(188, y + 5, 7, 5);
+    ectx.fillStyle = c1;
+    ectx.fillRect(188, y + 5, 7, 5);
+
+    if (rng() > 0.25) {
+      const c2 = rng() > 0.45 ? '#66e4f2' : '#2f5870';
+      ctx.fillStyle = c2;
+      ctx.fillRect(202, y + 5, 7, 5);
+      ectx.fillStyle = c2;
+      ectx.fillRect(202, y + 5, 7, 5);
+    }
+    if (rng() > 0.55) {
+      const c3 = '#4fe08f';
+      ctx.fillStyle = c3;
+      ctx.fillRect(216, y + 5, 5, 5);
+      ectx.fillStyle = c3;
+      ectx.fillRect(216, y + 5, 5, 5);
+    }
+  }
+  ctx.strokeStyle = '#313a48';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(4, 4, 248, 504);
+  hctx.strokeStyle = '#f0f0f0';
+  hctx.lineWidth = 4;
+  hctx.strokeRect(4, 4, 248, 504);
+  rctx.strokeStyle = '#404040';
+  rctx.lineWidth = 4;
+  rctx.strokeRect(4, 4, 248, 504);
+
+  return {
+    map: finalizeCardTexture(c),
+    normalMap: createNormalMapFromHeight(hc, 2.2, 1, 1),
+    roughnessMap: finalizeLinearTiled(rc, 1, 1),
+    emissiveMap: finalizeCardTexture(e),
+  };
+}
+
+export function createRugTexture(): THREE.CanvasTexture {
+  const [c, ctx] = makeCanvas(256, 256);
+  ctx.fillStyle = '#1e242b';
+  ctx.fillRect(0, 0, 256, 256);
+  ctx.strokeStyle = '#2d3742';
+  ctx.lineWidth = 8;
+  ctx.strokeRect(14, 14, 228, 228);
+  ctx.strokeStyle = '#394654';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(28, 28, 200, 200);
+  addGrimeNoise(ctx, 256, 256, 1205, 0.14, 3000);
+  return finalizeCardTexture(c);
+}
+
+export function createFacadeWindowsTexture(): THREE.CanvasTexture {
+  const [c, ctx] = makeCanvas(512, 256);
+  ctx.clearRect(0, 0, 512, 256);
+  const rng = createRng(1313);
+  for (let row = 0; row < 2; row++) {
+    for (let col = 0; col < 5; col++) {
+      const wx = 24 + col * 98;
+      const wy = 24 + row * 116;
+      const lit = rng();
+      // Window recess frame
+      ctx.fillStyle = '#12161c';
+      ctx.fillRect(wx - 4, wy - 4, 62, 86);
+      if (lit > 0.72) {
+        const g = ctx.createLinearGradient(wx, wy, wx, wy + 78);
+        if (lit > 0.86) {
+          g.addColorStop(0, '#5a7ea8');
+          g.addColorStop(1, '#26384d');
+        } else {
+          g.addColorStop(0, '#c28342');
+          g.addColorStop(1, '#4f3117');
+        }
+        ctx.fillStyle = g;
+      } else {
+        ctx.fillStyle = '#090f17';
+      }
+      ctx.fillRect(wx, wy, 54, 78);
+      // Cross mullions
+      ctx.fillStyle = '#181c22';
+      ctx.fillRect(wx + 25, wy, 4, 78);
+      ctx.fillRect(wx, wy + 38, 54, 4);
+    }
+  }
+  return finalizeCardTexture(c);
+}
+
+export function createLightConeAlphaTexture(): THREE.CanvasTexture {
+  const [c, ctx] = makeCanvas(256, 256);
+  const g = ctx.createRadialGradient(128, 128, 6, 128, 128, 124);
+  g.addColorStop(0, 'rgba(255,255,255,0.95)');
+  g.addColorStop(0.24, 'rgba(255,255,255,0.48)');
+  g.addColorStop(0.55, 'rgba(255,255,255,0.14)');
+  g.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 256, 256);
+  return finalizeCardTexture(c);
+}
+
+export function createMistTexture(): THREE.CanvasTexture {
+  const [c, ctx] = makeCanvas(256, 256);
+  ctx.clearRect(0, 0, 256, 256);
+  const rng = createRng(1515);
+  for (let i = 0; i < 16; i++) {
+    const x = 64 + rng() * 128;
+    const y = 78 + rng() * 100;
+    const r = 42 + rng() * 58;
+    const g = ctx.createRadialGradient(x, y, 4, x, y, r);
+    g.addColorStop(0, 'rgba(210,224,238,0.16)');
+    g.addColorStop(1, 'rgba(210,224,238,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  return finalizeCardTexture(c);
+}
+
+export function createBlindProjectionTexture(): THREE.CanvasTexture {
+  const [c, ctx] = makeCanvas(256, 256);
+  ctx.clearRect(0, 0, 256, 256);
+  const slats = 11;
+  for (let i = 0; i < slats; i++) {
+    const y = 14 + (i / slats) * 228;
+    const barH = 11;
+    const g = ctx.createLinearGradient(0, y, 256, y);
+    g.addColorStop(0, 'rgba(130,175,232,0)');
+    g.addColorStop(0.2, 'rgba(130,175,232,0.52)');
+    g.addColorStop(0.8, 'rgba(130,175,232,0.52)');
+    g.addColorStop(1, 'rgba(130,175,232,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, y, 256, barH);
+  }
+  // Vertical edge fade
+  const mask = ctx.createLinearGradient(0, 0, 0, 256);
+  mask.addColorStop(0, 'rgba(0,0,0,1)');
+  mask.addColorStop(0.15, 'rgba(0,0,0,0)');
+  mask.addColorStop(0.82, 'rgba(0,0,0,0)');
+  mask.addColorStop(1, 'rgba(0,0,0,1)');
+  ctx.globalCompositeOperation = 'destination-out';
+  ctx.fillStyle = mask;
+  ctx.fillRect(0, 0, 256, 256);
+  ctx.globalCompositeOperation = 'source-over';
+  return finalizeCardTexture(c);
+}
+
+export function createRippleRingTexture(): THREE.CanvasTexture {
+  const [c, ctx] = makeCanvas(128, 128);
+  ctx.clearRect(0, 0, 128, 128);
+  ctx.strokeStyle = 'rgba(200,224,242,0.85)';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.arc(64, 64, 48, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(200,224,242,0.35)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.arc(64, 64, 34, 0, Math.PI * 2);
+  ctx.stroke();
+  return finalizeCardTexture(c);
+}

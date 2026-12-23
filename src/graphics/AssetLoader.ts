@@ -17,8 +17,14 @@ export function disposeObject3D(root: THREE.Object3D, forceShared = false): void
   const disposedTextures = new Set<THREE.Texture>();
 
   root.traverse((obj) => {
-    if (obj instanceof THREE.Mesh || obj instanceof THREE.Line || obj instanceof THREE.Points) {
+    if (
+      obj instanceof THREE.Mesh ||
+      obj instanceof THREE.Line ||
+      obj instanceof THREE.Points ||
+      obj instanceof THREE.Sprite
+    ) {
       if (
+        'geometry' in obj &&
         obj.geometry &&
         (forceShared || !obj.geometry.userData['shared']) &&
         !disposedGeometries.has(obj.geometry)
@@ -30,13 +36,15 @@ export function disposeObject3D(root: THREE.Object3D, forceShared = false): void
       for (const mat of mats) {
         if (!mat || (!forceShared && mat.userData['shared']) || disposedMaterials.has(mat)) continue;
         disposedMaterials.add(mat);
-        const std = mat as THREE.MeshStandardMaterial;
+        const std = mat as THREE.MeshStandardMaterial & { bumpMap?: THREE.Texture | null; aoMap?: THREE.Texture | null };
         const maps: Array<THREE.Texture | null | undefined> = [
           std.map,
           std.roughnessMap,
           std.metalnessMap,
           std.emissiveMap,
           std.normalMap,
+          std.bumpMap,
+          std.aoMap,
           std.alphaMap,
         ];
         for (const tex of maps) {

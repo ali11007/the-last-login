@@ -1,14 +1,20 @@
 import * as THREE from 'three';
 import { QwertyProp } from '../entities/QwertyProp';
 import { LightingRig, createAccentPointLight } from '../graphics/LightingRig';
+import {
+  createDustMotes,
+  createFloorPool,
+  createGlowSprite,
+  createVolumetricCone,
+} from '../graphics/VisualEffects';
 import { createAABBFromCenter, type AABB } from '../utils/collision';
 import {
   DynamicClockCanvas,
   createBadgeTexture,
-  createCarpetTexture,
-  createCeilingTileTexture,
-  createConcreteTexture,
-  createFabricTexture,
+  createCarpetMaps,
+  createCeilingTileMaps,
+  createConcreteMaps,
+  createFabricMaps,
   createMemoTexture,
   createMonitorScreenTexture,
   createWetDecalTexture,
@@ -41,28 +47,57 @@ export function buildOfficeScene(
   const triggers: TriggerVolume[] = [];
 
   const lighting = new LightingRig({
-    background: 0x070a0e,
-    fogColor: 0x0c1117,
-    fogDensity: 0.036,
-    ambientColor: 0x1a222c,
-    ambientIntensity: 0.5,
-    hemiSky: 0x586b7e,
-    hemiGround: 0x1a1d22,
-    hemiIntensity: 0.55,
-    keyColor: 0x98adc0,
-    keyIntensity: 1.4,
+    background: 0x060a0e,
+    fogColor: 0x0b1118,
+    fogDensity: 0.038,
+    ambientColor: 0x16202a,
+    ambientIntensity: 0.36,
+    hemiSky: 0x5c7288,
+    hemiGround: 0x161a20,
+    hemiIntensity: 0.48,
+    keyColor: 0xa4bcd4,
+    keyIntensity: 1.65,
     keyPosition: [0, 8, -4],
     keyTarget: [0, 0, 1],
     shadowBounds: 12,
+    rimColor: 0x4b748f,
+    rimIntensity: 0.35,
+    rimPosition: [6, 4, 8],
   });
   root.add(lighting.group);
 
-  const carpetMat = new THREE.MeshStandardMaterial({ map: createCarpetTexture(7, 5), roughness: 0.96 });
-  const ceilMat = new THREE.MeshStandardMaterial({ map: createCeilingTileTexture(7, 5), roughness: 0.92 });
-  const wallMat = new THREE.MeshStandardMaterial({ color: 0x3b4149, roughness: 0.88 });
-  const fabricMat = new THREE.MeshStandardMaterial({ map: createFabricTexture(2, 1), roughness: 0.92 });
-  const concreteMat = new THREE.MeshStandardMaterial({ map: createConcreteTexture(2, 2), roughness: 0.9 });
-  const steelMat = new THREE.MeshStandardMaterial({ color: 0x262c34, roughness: 0.55, metalness: 0.55 });
+  const carpetMaps = createCarpetMaps(7, 5);
+  const ceilMaps = createCeilingTileMaps(7, 5);
+  const fabricMaps = createFabricMaps(2, 1);
+  const concreteMaps = createConcreteMaps(2, 2);
+
+  const carpetMat = new THREE.MeshStandardMaterial({
+    map: carpetMaps.map,
+    normalMap: carpetMaps.normalMap,
+    normalScale: new THREE.Vector2(0.8, 0.8),
+    roughnessMap: carpetMaps.roughnessMap,
+    roughness: 0.96,
+  });
+  const ceilMat = new THREE.MeshStandardMaterial({
+    map: ceilMaps.map,
+    normalMap: ceilMaps.normalMap,
+    roughnessMap: ceilMaps.roughnessMap,
+    roughness: 0.94,
+  });
+  const wallMat = new THREE.MeshStandardMaterial({ color: 0x3a4048, roughness: 0.86, metalness: 0.04 });
+  const fabricMat = new THREE.MeshStandardMaterial({
+    map: fabricMaps.map,
+    normalMap: fabricMaps.normalMap,
+    roughnessMap: fabricMaps.roughnessMap,
+    roughness: 0.95,
+  });
+  const concreteMat = new THREE.MeshStandardMaterial({
+    map: concreteMaps.map,
+    normalMap: concreteMaps.normalMap,
+    roughnessMap: concreteMaps.roughnessMap,
+    roughness: 0.94,
+  });
+  const steelMat = new THREE.MeshStandardMaterial({ color: 0x262d36, roughness: 0.38, metalness: 0.72 });
 
   // Main floorplate (18m x 14m)
   addFloorPlane(root, 'off_floor', 0, 0, 0, 18.2, 14.2, carpetMat);
@@ -92,13 +127,27 @@ export function buildOfficeScene(
   addWallBox(root, colliders, 'off_stair_w', -7.9, 1.55, 9.25, 0.2, 3.1, 4.4, concreteMat);
   addWallBox(root, colliders, 'off_stair_e', -4.3, 1.55, 9.25, 0.2, 3.1, 4.4, concreteMat);
   addWallBox(root, colliders, 'off_stair_end', -6.1, 1.55, 11.4, 3.8, 3.1, 0.2, concreteMat);
-  const stairLight = createAccentPointLight(0x8aa0b5, 1.4, 5.5, -6.1, 2.6, 9.2);
+  const stairLight = createAccentPointLight(0x8aa0b5, 1.5, 5.8, -6.1, 2.6, 9.2);
   root.add(stairLight);
 
-  // Overhead cold fluorescent strips (some dead for dread)
-  const stripMatOn = new THREE.MeshBasicMaterial({ color: 0xbdd2e6 });
-  const stripMatOff = new THREE.MeshBasicMaterial({ color: 0x20262e });
-  const stripLights: Array<{ mesh: THREE.Mesh; light?: THREE.PointLight }> = [];
+  // Subtle elevator overhead light strip + halo
+  const elevStripMat = new THREE.MeshBasicMaterial({ color: 0xaad0de });
+  const elevStrip = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.04, 0.2), elevStripMat);
+  elevStrip.position.set(0, 3.04, -8.3);
+  const elevHalo = createGlowSprite(0x88b4c8, 1.8, 0.26);
+  elevHalo.position.set(0, 2.95, -8.3);
+  root.add(elevStrip, elevHalo);
+
+  // Overhead cold fluorescent strips + recessed frames + volumetric haze cones + glow halos
+  const stripMatOn = new THREE.MeshBasicMaterial({ color: 0xc2d8ec });
+  const stripMatOff = new THREE.MeshBasicMaterial({ color: 0x1c222a });
+  const stripLights: Array<{
+    mesh: THREE.Mesh;
+    light?: THREE.PointLight;
+    halo?: THREE.Sprite;
+    cone?: THREE.Mesh;
+    pool?: THREE.Mesh;
+  }> = [];
   for (const [sx, sz, on] of [
     [-4, -3.5, true],
     [4, -3.5, false],
@@ -106,17 +155,46 @@ export function buildOfficeScene(
     [6.8, 1.5, false],
     [-6.1, 4.4, true],
   ] as const) {
+    const housing = new THREE.Mesh(new THREE.BoxGeometry(2.54, 0.04, 0.38), steelMat);
+    housing.position.set(sx, 3.08, sz);
+    root.add(housing);
     const strip = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.05, 0.26), on ? stripMatOn : stripMatOff);
-    strip.position.set(sx, 3.06, sz);
+    strip.position.set(sx, 3.05, sz);
     root.add(strip);
     if (on) {
-      const l = createAccentPointLight(0x9cb4c9, 1.45, 9.5, sx, 2.75, sz, 1.8);
-      root.add(l);
-      stripLights.push({ mesh: strip, light: l });
+      const l = createAccentPointLight(0xa3bdd4, 1.65, 10.5, sx, 2.75, sz, 1.75);
+      const halo = createGlowSprite(0xa8c6de, 2.5, 0.22);
+      halo.position.set(sx, 2.96, sz);
+      const cone = createVolumetricCone({
+        color: 0x99b8d4,
+        height: 2.95,
+        topRadius: 0.42,
+        bottomRadius: 2.2,
+        opacity: 0.068,
+        softness: 1.9,
+      });
+      cone.position.set(sx, 3.02, sz);
+      const pool = createFloorPool(0x90aec9, 2.2, 1.9, 0.11);
+      pool.position.set(sx, 0.012, sz);
+      root.add(l, halo, cone, pool);
+      stripLights.push({ mesh: strip, light: l, halo, cone, pool });
     } else {
       stripLights.push({ mesh: strip });
     }
   }
+
+  // Drifting cold office dust motes
+  const dust = createDustMotes({
+    count: 110,
+    bounds: [15.5, 2.7, 11.5],
+    center: [0, 1.5, 0],
+    color: 0xa4bfd6,
+    size: 14,
+    opacity: 0.24,
+    riseSpeed: 0.025,
+    seed: 3003,
+  });
+  root.add(dust.object);
 
   // Exit stairwell door
   const exitDoor = createDoorAssembly(root, colliders, 'door_off_exit', -6.1, 7.1, 0, 1.32, 2.25);
@@ -220,16 +298,25 @@ export function buildOfficeScene(
         }
         // Switch Office preset -> crimson_loop
         lighting.setMood({
-          keyColor: 0x9e2d2d,
-          keyIntensity: 1.25,
-          hemiSky: 0x6b2020,
+          keyColor: 0xb02e2e,
+          keyIntensity: 1.4,
+          hemiSky: 0x732020,
           hemiGround: 0x160707,
-          ambientColor: 0x290c0c,
-          ambientIntensity: 0.62,
+          ambientColor: 0x2b0c0c,
+          ambientIntensity: 0.58,
+          rimColor: 0xa63333,
+          rimIntensity: 0.48,
         });
         stairLight.color.setHex(0xc84b4b);
+        stripMatOn.color.setHex(0xe05858);
+        elevStripMat.color.setHex(0xc84b4b);
+        elevHalo.material.color.setHex(0xc84b4b);
+        dust.setColor?.(0xd96262);
         for (const s of stripLights) {
-          if (s.light) s.light.color.setHex(0xbf3a3a);
+          if (s.light) s.light.color.setHex(0xc93b3b);
+          if (s.halo) s.halo.material.color.setHex(0xc93b3b);
+          if (s.cone) (s.cone.material as THREE.ShaderMaterial).uniforms['uColor'].value.setHex(0xc93b3b);
+          if (s.pool) (s.pool.material as THREE.MeshBasicMaterial).color.setHex(0xbf3434);
         }
         qwertyEcho.group.visible = false;
         wetDecal.visible = true;
@@ -379,9 +466,20 @@ export function buildOfficeScene(
     id: 'scene_office',
     root,
     lighting,
-    background: 0x070a0e,
-    fogColor: 0x0c1117,
-    fogDensity: 0.036,
+    background: 0x060a0e,
+    fogColor: 0x0b1118,
+    fogDensity: 0.038,
+    envConfig: {
+      skyColor: 0x111a24,
+      groundColor: 0x14171c,
+      ceilingColor: 0x243140,
+      accentA: { color: 0x9cb8d4, pos: [0, 5, -2], scale: [6, 0.3, 2], intensity: 2.3 },
+      accentB: { color: 0x4cc3d9, pos: [0, 1.4, 2], scale: [2.2, 1.2, 0.3], intensity: 2.2 },
+      accentC: { color: 0x3ad0c6, pos: [6, 1.2, 1.5], scale: [0.3, 1.2, 2.0], intensity: 1.8 },
+    },
+    envIntensity: 0.62,
+    bloomStrength: 0.34,
+    bloomThreshold: 0.78,
     colliders,
     interactables,
     triggers,
@@ -397,16 +495,22 @@ export function buildOfficeScene(
       const tank = loader.instantiateProp('prop_aquarium');
       if (tank) qwertyEcho.attachGLTFTank(tank);
     },
-    update: (dt, _elapsed, _playerPos, cameraPos) => {
+    update: (dt, elapsed, _playerPos, cameraPos) => {
       if (qwertyEcho.group.visible) {
         qwertyEcho.update(dt, cameraPos);
+      }
+      dust.update(dt, elapsed);
+      for (const s of stripLights) {
+        if (s.cone) (s.cone.material as THREE.ShaderMaterial).uniforms['uTime'].value = elapsed;
       }
       // Gentle slow flicker (< 2 Hz, never strobing)
       flickerTimer += dt;
       const firstStrip = stripLights[0];
       if (firstStrip?.light) {
-        const wave = Math.sin(flickerTimer * 2.1) > 0.92 ? 0.65 : 1.45;
-        firstStrip.light.intensity = loopTriggered ? wave * 0.72 : wave;
+        const isDip = Math.sin(flickerTimer * 2.1) > 0.92;
+        const wave = isDip ? 0.62 : 1.65;
+        firstStrip.light.intensity = loopTriggered ? wave * 0.78 : wave;
+        if (firstStrip.halo) firstStrip.halo.material.opacity = isDip ? 0.09 : 0.22;
       }
     },
     disposeExtra: () => {

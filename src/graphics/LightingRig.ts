@@ -14,17 +14,22 @@ export interface SceneLightConfig {
   keyPosition: [number, number, number];
   keyTarget: [number, number, number];
   shadowBounds?: number;
+  /** Optional non-shadow rim/fill directional light to sculpt character and prop silhouettes. */
+  rimColor?: number;
+  rimIntensity?: number;
+  rimPosition?: [number, number, number];
 }
 
 /**
  * Enforces the 1-Shadow-Light Budget (1024x1024 max, tight frustum) per scene.
- * All secondary accent pools are non-shadow PointLights added by scene builders.
+ * All secondary accent pools (and optional rim light) are strictly non-shadow.
  */
 export class LightingRig {
   readonly group = new THREE.Group();
   private ambient: THREE.AmbientLight;
   private hemi: THREE.HemisphereLight;
   private keyLight: THREE.DirectionalLight;
+  private rimLight: THREE.DirectionalLight | null = null;
 
   constructor(config: SceneLightConfig) {
     this.group.name = 'lighting_rig';
@@ -48,14 +53,26 @@ export class LightingRig {
     this.keyLight.shadow.camera.bottom = -b;
     this.keyLight.shadow.camera.near = 0.5;
     this.keyLight.shadow.camera.far = 45;
-    this.keyLight.shadow.bias = -0.0008;
+    this.keyLight.shadow.bias = -0.0006;
+    this.keyLight.shadow.normalBias = 0.025;
 
     this.group.add(this.keyLight);
     this.group.add(this.keyLight.target);
+
+    if (config.rimColor !== undefined && (config.rimIntensity ?? 0) > 0) {
+      this.rimLight = new THREE.DirectionalLight(config.rimColor, config.rimIntensity);
+      this.rimLight.position.set(...(config.rimPosition ?? [6, 5, 7]));
+      this.rimLight.castShadow = false;
+      this.group.add(this.rimLight);
+    }
   }
 
   get key(): THREE.DirectionalLight {
     return this.keyLight;
+  }
+
+  get rim(): THREE.DirectionalLight | null {
+    return this.rimLight;
   }
 
   get hemiLight(): THREE.HemisphereLight {
@@ -74,6 +91,8 @@ export class LightingRig {
     hemiIntensity?: number;
     ambientColor?: number;
     ambientIntensity?: number;
+    rimColor?: number;
+    rimIntensity?: number;
   }): void {
     if (opts.keyColor !== undefined) this.keyLight.color.setHex(opts.keyColor);
     if (opts.keyIntensity !== undefined) this.keyLight.intensity = opts.keyIntensity;
@@ -82,6 +101,10 @@ export class LightingRig {
     if (opts.hemiIntensity !== undefined) this.hemi.intensity = opts.hemiIntensity;
     if (opts.ambientColor !== undefined) this.ambient.color.setHex(opts.ambientColor);
     if (opts.ambientIntensity !== undefined) this.ambient.intensity = opts.ambientIntensity;
+    if (this.rimLight) {
+      if (opts.rimColor !== undefined) this.rimLight.color.setHex(opts.rimColor);
+      if (opts.rimIntensity !== undefined) this.rimLight.intensity = opts.rimIntensity;
+    }
   }
 }
 

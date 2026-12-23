@@ -3,6 +3,11 @@ import type { GameState, SceneId } from '../core/GameState';
 import { createAABBFromCenter, type AABB } from '../utils/collision';
 import type { AssetLoader } from '../graphics/AssetLoader';
 import type { LightingRig } from '../graphics/LightingRig';
+import {
+  createFloorPool,
+  createGlowSprite,
+  type EnvMoodConfig,
+} from '../graphics/VisualEffects';
 
 export type InteractActionType = 'inspect' | 'choice' | 'terminal' | 'switch' | 'door';
 
@@ -44,6 +49,10 @@ export interface BuiltScene {
   background: number;
   fogColor: number;
   fogDensity: number;
+  envConfig?: EnvMoodConfig;
+  envIntensity?: number;
+  bloomStrength?: number;
+  bloomThreshold?: number;
   colliders: AABB[];
   interactables: Interactable[];
   triggers: TriggerVolume[];
@@ -164,11 +173,30 @@ export function createDoorAssembly(
   handle.position.set(width / 2 - 0.16, 1.05, 0);
   group.add(handle);
 
-  // Status LED strip (Red locked -> Green unlocked)
+  // Status LED strip (Red locked -> Green unlocked) + soft glow halo
   const ledMat = new THREE.MeshBasicMaterial({ color: 0xc84b4b });
   const led = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.06, 0.25), ledMat);
   led.position.set(0, height + 0.22, 0);
   group.add(led);
+
+  const ledHalo = createGlowSprite(0xc84b4b, 0.85, 0.42);
+  ledHalo.position.set(0, height + 0.22, 0.16);
+  const ledHaloBack = createGlowSprite(0xc84b4b, 0.85, 0.42);
+  ledHaloBack.position.set(0, height + 0.22, -0.16);
+  group.add(ledHalo, ledHaloBack);
+
+  // Subtle floor light bleed strip beneath door gap
+  const seamMat = new THREE.MeshBasicMaterial({
+    color: 0xc84b4b,
+    transparent: true,
+    opacity: 0.24,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const seam = new THREE.Mesh(new THREE.PlaneGeometry(width * 0.92, 0.36), seamMat);
+  seam.rotation.x = -Math.PI / 2;
+  seam.position.set(0, 0.012, 0.18);
+  group.add(seam);
 
   // Collider sized according to orientation
   const isRotated = Math.abs(Math.sin(rotationY)) > 0.7;
@@ -185,7 +213,11 @@ export function createDoorAssembly(
     open: false,
     closedX: 0,
     setUnlocked: (unlocked: boolean) => {
-      ledMat.color.setHex(unlocked ? 0x4fbf7c : 0xc84b4b);
+      const col = unlocked ? 0x4fbf7c : 0xc84b4b;
+      ledMat.color.setHex(col);
+      ledHalo.material.color.setHex(col);
+      ledHaloBack.material.color.setHex(col);
+      seamMat.color.setHex(col);
     },
     setOpen: (open: boolean) => {
       doorHandle.open = open;
@@ -212,8 +244,8 @@ export function buildDeskWithMonitor(
   group.rotation.y = rotationY;
   parent.add(group);
 
-  const woodMat = new THREE.MeshStandardMaterial({ color: 0x2f2620, roughness: 0.78 });
-  const darkMetal = new THREE.MeshStandardMaterial({ color: 0x181c22, roughness: 0.55, metalness: 0.5 });
+  const woodMat = new THREE.MeshStandardMaterial({ color: 0x2f251e, roughness: 0.58, metalness: 0.08 });
+  const darkMetal = new THREE.MeshStandardMaterial({ color: 0x1a1f26, roughness: 0.42, metalness: 0.68 });
 
   // Tabletop
   const top = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.06, 0.76), woodMat);
@@ -221,6 +253,11 @@ export function buildDeskWithMonitor(
   top.castShadow = true;
   top.receiveShadow = true;
   group.add(top);
+
+  // Subtle front bevel edge trim
+  const trim = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.018, 0.02), darkMetal);
+  trim.position.set(0, 0.76, 0.382);
+  group.add(trim);
 
   // Legs
   const legGeo = new THREE.BoxGeometry(0.06, 0.74, 0.06);
@@ -268,10 +305,15 @@ export function buildDeskWithMonitor(
   tower.castShadow = true;
   const powerLed = new THREE.Mesh(
     new THREE.BoxGeometry(0.025, 0.015, 0.01),
-    new THREE.MeshBasicMaterial({ color: 0x5ec4d4 }),
+    new THREE.MeshBasicMaterial({ color: opts?.withGlow ? (opts.glowColor ?? 0x5ec4d4) : 0x3b6370 }),
   );
   powerLed.position.set(0.56, 0.4, 0.195);
   group.add(tower, powerLed);
+
+  // Tiny soft halo on PC power LED
+  const pwrHalo = createGlowSprite(opts?.withGlow ? (opts.glowColor ?? 0x5ec4d4) : 0x3b6370, 0.16, 0.45);
+  pwrHalo.position.set(0.56, 0.4, 0.215);
+  group.add(pwrHalo);
 
   // Swivel chair pulled back slightly
   const chair = new THREE.Group();
@@ -289,9 +331,23 @@ export function buildDeskWithMonitor(
   group.add(chair);
 
   if (opts?.withGlow) {
-    const pt = new THREE.PointLight(opts.glowColor ?? 0x4cc3d9, 2.2, 5.2, 2);
+    const gc = opts.glowColor ?? 0x4cc3d9;
+    const pt = new THREE.PointLight(gc, 2.5, 5.8, 2);
     pt.position.set(0, 1.15, 0.35);
     group.add(pt);
+
+    // Subtle tabletop screen bounce & floor pool spill
+    const deskPool = createFloorPool(gc, 0.65, 0.38, 0.22);
+    deskPool.position.set(0, 0.794, 0.08);
+    group.add(deskPool);
+
+    const floorPool = createFloorPool(gc, 1.35, 1.15, 0.16);
+    floorPool.position.set(0, 0.015, 0.82);
+    group.add(floorPool);
+
+    const screenHalo = createGlowSprite(gc, 1.1, 0.16);
+    screenHalo.position.set(0, 1.08 * ms, -0.05);
+    group.add(screenHalo);
   }
 
   // Collider for desk footprint
