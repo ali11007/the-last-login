@@ -1,15 +1,55 @@
 import * as THREE from 'three';
-import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import {
   createBlindProjectionTexture,
   createLightConeAlphaTexture,
   createMistTexture,
   createRippleRingTexture,
 } from '../utils/canvasTextures';
+
+/* ==================== SHARED CACHED VFX TEXTURES ==================== */
+// Marked userData.shared = true so AssetLoader.disposeObject3D preserves them across scenes.
+// Eliminates duplicate 256x256 texture uploads & minimizes WebGL texture binding changes.
+
+let sharedRadialTex: THREE.CanvasTexture | null = null;
+let sharedMistTex: THREE.CanvasTexture | null = null;
+let sharedBlindTex: THREE.CanvasTexture | null = null;
+let sharedRippleTex: THREE.CanvasTexture | null = null;
+
+function markShared<T extends THREE.Texture>(tex: T): T {
+  tex.userData['shared'] = true;
+  return tex;
+}
+
+function getSharedRadialTex(): THREE.CanvasTexture {
+  if (!sharedRadialTex) sharedRadialTex = markShared(createLightConeAlphaTexture());
+  return sharedRadialTex;
+}
+
+function getSharedMistTex(): THREE.CanvasTexture {
+  if (!sharedMistTex) sharedMistTex = markShared(createMistTexture());
+  return sharedMistTex;
+}
+
+function getSharedBlindTex(): THREE.CanvasTexture {
+  if (!sharedBlindTex) sharedBlindTex = markShared(createBlindProjectionTexture());
+  return sharedBlindTex;
+}
+
+function getSharedRippleTex(): THREE.CanvasTexture {
+  if (!sharedRippleTex) sharedRippleTex = markShared(createRippleRingTexture());
+  return sharedRippleTex;
+}
+
+export function disposeSharedVFXTextures(): void {
+  sharedRadialTex?.dispose();
+  sharedMistTex?.dispose();
+  sharedBlindTex?.dispose();
+  sharedRippleTex?.dispose();
+  sharedRadialTex = null;
+  sharedMistTex = null;
+  sharedBlindTex = null;
+  sharedRippleTex = null;
+}
 
 /* ==================== PROCEDURAL PMREM ENVIRONMENT (IBL) ==================== */
 
@@ -32,15 +72,12 @@ export function createMoodEnvironment(
   config: EnvMoodConfig,
 ): THREE.Texture {
   const pmrem = new THREE.PMREMGenerator(renderer);
-  pmrem.compileEquirectangularShader();
-
   const envScene = new THREE.Scene();
   envScene.background = new THREE.Color(config.skyColor);
 
-  // Room bounding gradient cards
   const floor = new THREE.Mesh(
     new THREE.PlaneGeometry(24, 24),
-    new THREE.MeshBasicMaterial({ color: config.groundColor, side: THREE.DoubleSide }),
+    new THREE.MeshBasicMaterial({ color: config.groundColor }),
   );
   floor.rotation.x = -Math.PI / 2;
   floor.position.y = -4;
@@ -48,7 +85,7 @@ export function createMoodEnvironment(
 
   const ceil = new THREE.Mesh(
     new THREE.PlaneGeometry(24, 24),
-    new THREE.MeshBasicMaterial({ color: config.ceilingColor, side: THREE.DoubleSide }),
+    new THREE.MeshBasicMaterial({ color: config.ceilingColor }),
   );
   ceil.rotation.x = Math.PI / 2;
   ceil.position.y = 6;
@@ -58,7 +95,7 @@ export function createMoodEnvironment(
     p: { color: number; pos: [number, number, number]; scale: [number, number, number]; intensity?: number },
   ): void => {
     const col = new THREE.Color(p.color).multiplyScalar(p.intensity ?? 2.2);
-    const mat = new THREE.MeshBasicMaterial({ color: col, side: THREE.DoubleSide });
+    const mat = new THREE.MeshBasicMaterial({ color: col });
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(...p.scale), mat);
     mesh.position.set(...p.pos);
     envScene.add(mesh);
@@ -68,7 +105,7 @@ export function createMoodEnvironment(
   if (config.accentB) addPanel(config.accentB);
   if (config.accentC) addPanel(config.accentC);
 
-  const rt = pmrem.fromScene(envScene, 0.035);
+  const rt = pmrem.fromScene(envScene, 0.04);
 
   envScene.traverse((obj) => {
     if (obj instanceof THREE.Mesh) {
@@ -89,7 +126,7 @@ export function createGlowSprite(
   opacity = 0.55,
 ): THREE.Sprite {
   const mat = new THREE.SpriteMaterial({
-    map: createLightConeAlphaTexture(),
+    map: getSharedRadialTex(),
     color,
     transparent: true,
     opacity,
@@ -110,7 +147,7 @@ export function createFloorPool(
   const mesh = new THREE.Mesh(
     new THREE.PlaneGeometry(radiusX * 2, radiusZ * 2),
     new THREE.MeshBasicMaterial({
-      map: createLightConeAlphaTexture(),
+      map: getSharedRadialTex(),
       color,
       transparent: true,
       opacity,
@@ -131,7 +168,7 @@ export function createBlindLightDecal(
   const mesh = new THREE.Mesh(
     new THREE.PlaneGeometry(width, height),
     new THREE.MeshBasicMaterial({
-      map: createBlindProjectionTexture(),
+      map: getSharedBlindTex(),
       color,
       transparent: true,
       opacity,
@@ -155,18 +192,18 @@ export interface VolumetricConeOptions {
 }
 
 /**
- * Soft additive volumetric haze cone using view-angle Fresnel edge fade and height attenuation.
+ * Lightweight additive volumetric haze cone.
+ * Uses FrontSide + 12 radial segments to minimize overdraw while preserving soft Fresnel edges.
  */
 export function createVolumetricCone(opts: VolumetricConeOptions): THREE.Mesh {
   const geo = new THREE.CylinderGeometry(
     opts.topRadius,
     opts.bottomRadius,
     opts.height,
-    24,
+    12,
     1,
     true,
   );
-  // Shift pivot to the apex/top of the cone for easy lamp mounting
   geo.translate(0, -opts.height / 2, 0);
 
   const mat = new THREE.ShaderMaterial({
@@ -178,13 +215,13 @@ export function createVolumetricCone(opts: VolumetricConeOptions): THREE.Mesh {
     },
     vertexShader: /* glsl */ `
       varying vec2 vUv;
-      varying vec3 vNormalView;
-      varying vec3 vViewPos;
+      varying float vEdge;
       void main() {
         vUv = uv;
         vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
-        vViewPos = -mvPos.xyz;
-        vNormalView = normalize(normalMatrix * normal);
+        vec3 nView = normalize(normalMatrix * normal);
+        vec3 vDir = normalize(-mvPos.xyz);
+        vEdge = abs(dot(nView, vDir));
         gl_Position = projectionMatrix * mvPos;
       }
     `,
@@ -194,35 +231,29 @@ export function createVolumetricCone(opts: VolumetricConeOptions): THREE.Mesh {
       uniform float uTime;
       uniform float uSoftness;
       varying vec2 vUv;
-      varying vec3 vNormalView;
-      varying vec3 vViewPos;
+      varying float vEdge;
 
       void main() {
-        vec3 V = normalize(vViewPos);
-        float ndotv = abs(dot(normalize(vNormalView), V));
-        float edgeFade = pow(ndotv, uSoftness);
-
-        // Smooth fade out at both ends (strongest near upper-mid, gone at floor)
+        float edgeFade = pow(vEdge, uSoftness);
         float heightFade = smoothstep(0.0, 0.45, vUv.y) * smoothstep(1.0, 0.88, vUv.y);
-        // Subtle slow shimmer band
-        float haze = 0.88 + 0.12 * sin(vUv.y * 10.0 - uTime * 0.45 + vUv.x * 6.2831);
-        float alpha = edgeFade * heightFade * haze * uOpacity;
-        gl_FragColor = vec4(uColor, alpha);
+        float haze = 0.9 + 0.1 * sin(vUv.y * 8.0 - uTime * 0.45);
+        gl_FragColor = vec4(uColor, edgeFade * heightFade * haze * uOpacity);
       }
     `,
     transparent: true,
     depthWrite: false,
-    side: THREE.DoubleSide,
+    side: THREE.FrontSide,
     blending: THREE.AdditiveBlending,
   });
 
   const mesh = new THREE.Mesh(geo, mat);
   mesh.renderOrder = 3;
+  mesh.userData['fxOptional'] = true;
   return mesh;
 }
 
 /**
- * Soft additive angled light shaft quad (ideal for moonlight through apartment blinds).
+ * Soft additive angled light shaft quad (moonlight through apartment blinds).
  */
 export function createVolumetricShaft(
   width: number,
@@ -254,11 +285,9 @@ export function createVolumetricShaft(
       void main() {
         float sideFade = smoothstep(0.0, 0.25, vUv.x) * smoothstep(1.0, 0.75, vUv.x);
         float lenFade = smoothstep(0.0, 0.55, vUv.y) * smoothstep(1.0, 0.9, vUv.y);
-        // Subtle slatted blind rays
-        float slats = 0.72 + 0.28 * sin(vUv.x * 38.0 + sin(uTime * 0.2) * 0.15);
-        float drift = 0.88 + 0.12 * sin(vUv.y * 8.0 - uTime * 0.4);
-        float alpha = sideFade * lenFade * slats * drift * uOpacity;
-        gl_FragColor = vec4(uColor, alpha);
+        float slats = 0.74 + 0.26 * sin(vUv.x * 36.0);
+        float drift = 0.9 + 0.1 * sin(vUv.y * 8.0 - uTime * 0.4);
+        gl_FragColor = vec4(uColor, sideFade * lenFade * slats * drift * uOpacity);
       }
     `,
     transparent: true,
@@ -269,6 +298,7 @@ export function createVolumetricShaft(
 
   const mesh = new THREE.Mesh(geo, mat);
   mesh.renderOrder = 3;
+  mesh.userData['fxOptional'] = true;
   return mesh;
 }
 
@@ -289,7 +319,7 @@ function seededRng(seed: number): () => number {
 }
 
 /**
- * Drifting illuminated dust / digital motes with gentle sinusoidal sway in GPU shader.
+ * Drifting illuminated dust / digital motes animated 100% on the GPU.
  */
 export function createDustMotes(opts: {
   count: number;
@@ -326,7 +356,7 @@ export function createDustMotes(opts: {
     uniforms: {
       uTime: { value: 0 },
       uColor: { value: new THREE.Color(opts.color) },
-      uSize: { value: opts.size ?? 18.0 },
+      uSize: { value: opts.size ?? 16.0 },
       uOpacity: { value: opts.opacity ?? 0.35 },
       uRise: { value: opts.riseSpeed ?? 0.04 },
       uMinY: { value: cy - by * 0.5 },
@@ -351,7 +381,7 @@ export function createDustMotes(opts: {
         vTwinkle = (0.55 + 0.45 * sin(uTime * 0.9 + aPhase * 2.1)) * edgeY;
 
         vec4 mvPos = modelViewMatrix * vec4(p, 1.0);
-        gl_PointSize = clamp((uSize * aSize) / max(1.0, -mvPos.z), 1.0, 12.0);
+        gl_PointSize = clamp((uSize * aSize) / max(1.0, -mvPos.z), 1.0, 10.0);
         gl_Position = projectionMatrix * mvPos;
       }
     `,
@@ -361,10 +391,10 @@ export function createDustMotes(opts: {
       varying float vTwinkle;
       void main() {
         vec2 d = gl_PointCoord - 0.5;
-        float dist = length(d);
-        if (dist > 0.5) discard;
-        float soft = pow(1.0 - dist * 2.0, 1.8);
-        gl_FragColor = vec4(uColor, soft * vTwinkle * uOpacity);
+        float dist = dot(d, d);
+        if (dist > 0.25) discard;
+        float soft = (1.0 - dist * 4.0);
+        gl_FragColor = vec4(uColor, soft * soft * vTwinkle * uOpacity);
       }
     `,
     transparent: true,
@@ -374,6 +404,7 @@ export function createDustMotes(opts: {
 
   const points = new THREE.Points(geo, mat);
   points.frustumCulled = false;
+  points.userData['fxOptional'] = true;
 
   return {
     object: points,
@@ -387,7 +418,7 @@ export function createDustMotes(opts: {
 }
 
 /**
- * Crisp angled night drizzle streaks for Mercer Street (GPU-looped, zero GC).
+ * 100% GPU-animated night drizzle streaks (zero per-frame JS vertex updates or buffer uploads).
  */
 export function createRainSystem(opts: {
   count: number;
@@ -398,68 +429,82 @@ export function createRainSystem(opts: {
 }): ParticleSystemHandle {
   const rng = seededRng(7711);
   const pos = new Float32Array(opts.count * 2 * 3);
-  const speeds = new Float32Array(opts.count);
+  const speedAttr = new Float32Array(opts.count * 2);
+  const endAttr = new Float32Array(opts.count * 2);
   const [bx, by, bz] = opts.bounds;
   const [cx, cy, cz] = opts.center;
-  const streakLen = 0.52;
-  const windX = 0.1;
 
   for (let i = 0; i < opts.count; i++) {
     const x = cx + (rng() - 0.5) * bx;
-    const y = cy + (rng() - 0.5) * by;
+    const y = rng() * by;
     const z = cz + (rng() - 0.5) * bz;
-    const idx = i * 6;
-    pos[idx] = x;
-    pos[idx + 1] = y;
-    pos[idx + 2] = z;
-    pos[idx + 3] = x + windX * streakLen;
-    pos[idx + 4] = y + streakLen;
-    pos[idx + 5] = z;
-    speeds[i] = 10.5 + rng() * 5.0;
+    const sp = 10.5 + rng() * 4.5;
+    const i6 = i * 6;
+    const i2 = i * 2;
+    pos[i6] = x;
+    pos[i6 + 1] = y;
+    pos[i6 + 2] = z;
+    pos[i6 + 3] = x;
+    pos[i6 + 4] = y;
+    pos[i6 + 5] = z;
+    speedAttr[i2] = sp;
+    speedAttr[i2 + 1] = sp;
+    endAttr[i2] = 0.0;
+    endAttr[i2 + 1] = 1.0;
   }
 
   const geo = new THREE.BufferGeometry();
-  const attr = new THREE.BufferAttribute(pos, 3);
-  geo.setAttribute('position', attr);
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('aSpeed', new THREE.BufferAttribute(speedAttr, 1));
+  geo.setAttribute('aEnd', new THREE.BufferAttribute(endAttr, 1));
 
-  const mat = new THREE.LineBasicMaterial({
-    color: opts.color ?? 0x7b9ab8,
+  const mat = new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0 },
+      uColor: { value: new THREE.Color(opts.color ?? 0x8fb0cf) },
+      uOpacity: { value: opts.opacity ?? 0.22 },
+      uMinY: { value: cy - by * 0.5 },
+      uHeight: { value: by },
+    },
+    vertexShader: /* glsl */ `
+      attribute float aSpeed;
+      attribute float aEnd;
+      uniform float uTime;
+      uniform float uMinY;
+      uniform float uHeight;
+      void main() {
+        vec3 p = position;
+        float relY = mod(p.y - uTime * aSpeed, uHeight);
+        float y = uMinY + relY + aEnd * 0.48;
+        float x = p.x + aEnd * 0.05;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(x, y, p.z, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uColor;
+      uniform float uOpacity;
+      void main() {
+        gl_FragColor = vec4(uColor, uOpacity);
+      }
+    `,
     transparent: true,
-    opacity: opts.opacity ?? 0.24,
-    blending: THREE.AdditiveBlending,
     depthWrite: false,
+    blending: THREE.AdditiveBlending,
   });
 
   const lines = new THREE.LineSegments(geo, mat);
   lines.frustumCulled = false;
-  const minY = cy - by * 0.5;
-  const maxY = cy + by * 0.5;
 
   return {
     object: lines,
-    update: (dt) => {
-      const arr = attr.array as Float32Array;
-      for (let i = 0; i < opts.count; i++) {
-        const idx = i * 6;
-        const drop = speeds[i] * dt;
-        let y0 = arr[idx + 1] - drop;
-        let x0 = arr[idx] - windX * drop;
-        if (y0 < minY) {
-          y0 = maxY - (minY - y0) * 0.2;
-          x0 = cx + (((i * 73.13 + y0 * 11.7) % 1) - 0.5) * bx;
-        }
-        arr[idx] = x0;
-        arr[idx + 1] = y0;
-        arr[idx + 3] = x0 + windX * streakLen;
-        arr[idx + 4] = y0 + streakLen;
-      }
-      attr.needsUpdate = true;
+    update: (_dt, elapsed) => {
+      mat.uniforms['uTime'].value = elapsed;
     },
   };
 }
 
 /**
- * Subtle expanding rain ripple rings on wet street puddles.
+ * Subtle expanding rain ripple rings on wet street puddles (uses shared cached texture).
  */
 export function createPuddleRipples(
   positions: Array<[number, number]>,
@@ -467,7 +512,7 @@ export function createPuddleRipples(
   color = 0x9ec0de,
 ): ParticleSystemHandle {
   const group = new THREE.Group();
-  const tex = createRippleRingTexture();
+  const tex = getSharedRippleTex();
   const rings: Array<{ mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial; phase: number; speed: number }> = [];
 
   positions.forEach(([x, z], idx) => {
@@ -491,12 +536,14 @@ export function createPuddleRipples(
     });
   });
 
+  group.userData['fxOptional'] = true;
+
   return {
     object: group,
     update: (dt) => {
       for (const r of rings) {
         r.phase = (r.phase + dt * r.speed) % 1;
-        const scale = 0.2 + r.phase * 1.6;
+        const scale = 0.2 + r.phase * 1.55;
         r.mesh.scale.set(scale, scale, 1);
         r.mat.opacity = Math.sin(r.phase * Math.PI) * 0.22 * (1 - r.phase * 0.5);
       }
@@ -505,7 +552,7 @@ export function createPuddleRipples(
 }
 
 /**
- * Soft drifting low mist wisps (great for street alley vents & server room far wall).
+ * Soft drifting low mist wisps (uses shared cached texture).
  */
 export function createMistWisps(opts: {
   positions: Array<[number, number, number]>;
@@ -515,7 +562,7 @@ export function createMistWisps(opts: {
   driftSpeed?: number;
 }): ParticleSystemHandle {
   const group = new THREE.Group();
-  const tex = createMistTexture();
+  const tex = getSharedMistTex();
   const cards: Array<{ sprite: THREE.Sprite; baseX: number; baseY: number; phase: number }> = [];
 
   opts.positions.forEach(([x, y, z], idx) => {
@@ -533,7 +580,9 @@ export function createMistWisps(opts: {
     cards.push({ sprite, baseX: x, baseY: y, phase: idx * 1.7 });
   });
 
+  group.userData['fxOptional'] = true;
   const drift = opts.driftSpeed ?? 0.25;
+
   return {
     object: group,
     update: (_dt, elapsed) => {
@@ -550,149 +599,120 @@ export function createMistWisps(opts: {
   };
 }
 
-/* ==================== LIGHTWEIGHT CINEMATIC POST-PROCESSING ==================== */
+/* ==================== ADAPTIVE PERFORMANCE RENDERER ==================== */
 
-const CinematicShader = {
-  uniforms: {
-    tDiffuse: { value: null },
-    uTime: { value: 0 },
-    uGrain: { value: 0.022 },
-    uVignette: { value: 0.36 },
-    uChromatic: { value: 0.0007 },
-    uTint: { value: new THREE.Color(0xffffff) },
-    uTintAmount: { value: 0.0 },
-  },
-  vertexShader: /* glsl */ `
-    varying vec2 vUv;
-    void main() {
-      vUv = uv;
-      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-    }
-  `,
-  fragmentShader: /* glsl */ `
-    uniform sampler2D tDiffuse;
-    uniform float uTime;
-    uniform float uGrain;
-    uniform float uVignette;
-    uniform float uChromatic;
-    uniform vec3 uTint;
-    uniform float uTintAmount;
-    varying vec2 vUv;
+export type QualityTier = 0 | 1 | 2;
 
-    float rand(vec2 co) {
-      return fract(sin(dot(co.xy, vec2(12.9898, 78.233))) * 43758.5453);
-    }
-
-    void main() {
-      vec2 centered = vUv - 0.5;
-      float dist = length(centered);
-
-      // Subtle edge chromatic aberration (scales up during psych moments)
-      float ca = uChromatic * (0.4 + dist * 2.2);
-      vec2 dir = centered * ca;
-      float r = texture2D(tDiffuse, vUv + dir).r;
-      float g = texture2D(tDiffuse, vUv).g;
-      float b = texture2D(tDiffuse, vUv - dir).b;
-      vec3 col = vec3(r, g, b);
-
-      // Soft cinematic shadow/edge vignette
-      float vig = smoothstep(0.92, 0.25, dist);
-      col *= mix(1.0 - uVignette, 1.0, vig);
-
-      // Subtle monochrome film grain (<= 0.03)
-      float n = rand(vUv * 512.0 + vec2(fract(uTime * 1.7), fract(uTime * 0.9))) - 0.5;
-      col += n * uGrain;
-
-      // Subtle psych tint wash
-      col = mix(col, col * uTint * 1.15, uTintAmount * (1.0 - vig * 0.55));
-
-      gl_FragColor = vec4(max(col, 0.0), 1.0);
-    }
-  `,
-};
-
-export class PostProcessPipeline {
-  private composer: EffectComposer;
-  private bloomPass: UnrealBloomPass;
-  private cinematicPass: ShaderPass;
-  private outputPass: OutputPass;
+/**
+ * Zero-overhead direct renderer with an automatic frame-time adaptive quality algorithm.
+ * Replaces multi-pass EffectComposer/UnrealBloomPass (the main lag source on integrated GPUs)
+ * with direct ACES-tonemapped rendering + dynamic resolution scaling + optional FX shedding.
+ */
+export class AdaptiveRenderer {
   private renderer: THREE.WebGLRenderer;
-  private enabled = true;
-  private baseChromatic = 0.00055;
-  private pulseAmount = 0;
-  private pulseTint = new THREE.Color(0xffffff);
+  private tier: QualityTier = 2;
+  private avgFrameMs = 16.6;
+  private slowAccum = 0;
+  private fastAccum = 0;
+  private warmupSec = 1.6;
+  private lastScene: THREE.Scene | null = null;
+  private baseDpr = 1;
+  private currentWidth = 1;
+  private currentHeight = 1;
 
-  constructor(
-    renderer: THREE.WebGLRenderer,
-    scene: THREE.Scene,
-    camera: THREE.PerspectiveCamera,
-    width: number,
-    height: number,
-  ) {
+  constructor(renderer: THREE.WebGLRenderer, width: number, height: number) {
     this.renderer = renderer;
-    this.composer = new EffectComposer(renderer);
-    const renderPass = new RenderPass(scene, camera);
-
-    // Quarter-res bloom pass keeps integrated GPUs fast while giving LEDs/lamps soft halation
-    this.bloomPass = new UnrealBloomPass(
-      new THREE.Vector2(Math.max(1, Math.floor(width / 2)), Math.max(1, Math.floor(height / 2))),
-      0.32,
-      0.42,
-      0.78,
-    );
-
-    this.cinematicPass = new ShaderPass(CinematicShader);
-    this.outputPass = new OutputPass();
-
-    this.composer.addPass(renderPass);
-    this.composer.addPass(this.bloomPass);
-    this.composer.addPass(this.cinematicPass);
-    this.composer.addPass(this.outputPass);
+    this.currentWidth = width;
+    this.currentHeight = height;
+    this.baseDpr = Math.min(window.devicePixelRatio || 1, 1.25);
+    this.applyTier(2);
   }
 
-  setBloom(strength: number, threshold = 0.78, radius = 0.42): void {
-    this.bloomPass.strength = strength;
-    this.bloomPass.threshold = threshold;
-    this.bloomPass.radius = radius;
-  }
-
-  setEnabled(enabled: boolean): void {
-    this.enabled = enabled;
-  }
-
-  triggerPsychPulse(intensity: number, color?: 'default' | 'crimson' | 'cyan'): void {
-    this.pulseAmount = Math.min(1, intensity);
-    if (color === 'crimson') this.pulseTint.setHex(0xd94545);
-    else if (color === 'cyan') this.pulseTint.setHex(0x46d8d2);
-    else this.pulseTint.setHex(0xffffff);
+  get qualityTier(): QualityTier {
+    return this.tier;
   }
 
   resize(width: number, height: number): void {
-    this.composer.setSize(width, height);
-    this.bloomPass.resolution.set(Math.max(1, Math.floor(width / 2)), Math.max(1, Math.floor(height / 2)));
+    this.currentWidth = width;
+    this.currentHeight = height;
+    this.baseDpr = Math.min(window.devicePixelRatio || 1, 1.25);
+    this.applyPixelRatio();
+    this.renderer.setSize(width, height, false);
   }
 
-  render(dt: number, elapsed: number, psychLevel: number, scene: THREE.Scene, camera: THREE.PerspectiveCamera): void {
-    if (!this.enabled) {
-      this.renderer.render(scene, camera);
-      return;
+  onSceneMounted(scene: THREE.Scene): void {
+    this.lastScene = scene;
+    this.applyOptionalFXVisibility(scene);
+    this.warmupSec = 1.2;
+    this.slowAccum = 0;
+    this.fastAccum = 0;
+  }
+
+  private getTargetPixelRatio(): number {
+    if (this.tier === 2) return this.baseDpr;
+    if (this.tier === 1) return Math.min(this.baseDpr, 1.0);
+    return Math.min(this.baseDpr, 0.78);
+  }
+
+  private applyPixelRatio(): void {
+    this.renderer.setPixelRatio(this.getTargetPixelRatio());
+    this.renderer.setSize(this.currentWidth, this.currentHeight, false);
+  }
+
+  private applyOptionalFXVisibility(scene: THREE.Scene | null): void {
+    if (!scene) return;
+    const showOptionalFX = this.tier >= 1;
+    scene.traverse((obj) => {
+      if (obj.userData['fxOptional']) {
+        obj.visible = showOptionalFX;
+      }
+    });
+  }
+
+  private applyTier(next: QualityTier): void {
+    this.tier = next;
+    this.applyPixelRatio();
+    this.applyOptionalFXVisibility(this.lastScene);
+  }
+
+  /**
+   * Monitors raw frame time (pre-clamped) using EMA + hysteresis to adapt resolution
+   * and optional volumetric/mist FX cleanly without flickering between tiers.
+   */
+  render(rawFrameMs: number, scene: THREE.Scene, camera: THREE.PerspectiveCamera): void {
+    this.lastScene = scene;
+
+    // Ignore tab-switch spikes (> 250ms) and initial scene-compile frames
+    if (this.warmupSec > 0) {
+      this.warmupSec -= Math.min(rawFrameMs, 100) / 1000;
+    } else if (rawFrameMs > 0 && rawFrameMs < 250) {
+      this.avgFrameMs = this.avgFrameMs * 0.9 + rawFrameMs * 0.1;
+      const dtSec = rawFrameMs / 1000;
+
+      if (this.avgFrameMs > 28 && this.tier > 0) {
+        this.slowAccum += dtSec;
+        this.fastAccum = 0;
+        if (this.slowAccum > 1.35) {
+          this.slowAccum = 0;
+          this.applyTier((this.tier - 1) as QualityTier);
+        }
+      } else if (this.avgFrameMs < 13.5 && this.tier < 2) {
+        this.fastAccum += dtSec;
+        this.slowAccum = 0;
+        if (this.fastAccum > 4.5) {
+          this.fastAccum = 0;
+          this.applyTier((this.tier + 1) as QualityTier);
+        }
+      } else {
+        this.slowAccum = Math.max(0, this.slowAccum - dtSec * 0.5);
+        this.fastAccum = Math.max(0, this.fastAccum - dtSec * 0.5);
+      }
     }
 
-    if (this.pulseAmount > 0.001) {
-      this.pulseAmount = Math.max(0, this.pulseAmount - dt * 1.45);
-    }
-
-    const u = this.cinematicPass.uniforms;
-    u['uTime'].value = elapsed;
-    u['uChromatic'].value = this.baseChromatic + psychLevel * 0.00035 + this.pulseAmount * 0.0038;
-    u['uTint'].value.copy(this.pulseTint);
-    u['uTintAmount'].value = this.pulseAmount * 0.55;
-    u['uGrain'].value = 0.02 + psychLevel * 0.004;
-
-    this.composer.render(dt);
+    this.renderer.render(scene, camera);
   }
 
   dispose(): void {
-    this.composer.dispose();
+    this.lastScene = null;
   }
 }

@@ -56,13 +56,10 @@ export function buildOfficeScene(
     hemiGround: 0x161a20,
     hemiIntensity: 0.48,
     keyColor: 0xa4bcd4,
-    keyIntensity: 1.65,
+    keyIntensity: 1.75,
     keyPosition: [0, 8, -4],
     keyTarget: [0, 0, 1],
     shadowBounds: 12,
-    rimColor: 0x4b748f,
-    rimIntensity: 0.35,
-    rimPosition: [6, 4, 8],
   });
   root.add(lighting.group);
 
@@ -73,27 +70,22 @@ export function buildOfficeScene(
 
   const carpetMat = new THREE.MeshStandardMaterial({
     map: carpetMaps.map,
-    normalMap: carpetMaps.normalMap,
-    normalScale: new THREE.Vector2(0.8, 0.8),
     roughnessMap: carpetMaps.roughnessMap,
     roughness: 0.96,
   });
   const ceilMat = new THREE.MeshStandardMaterial({
     map: ceilMaps.map,
-    normalMap: ceilMaps.normalMap,
     roughnessMap: ceilMaps.roughnessMap,
     roughness: 0.94,
   });
   const wallMat = new THREE.MeshStandardMaterial({ color: 0x3a4048, roughness: 0.86, metalness: 0.04 });
   const fabricMat = new THREE.MeshStandardMaterial({
     map: fabricMaps.map,
-    normalMap: fabricMaps.normalMap,
     roughnessMap: fabricMaps.roughnessMap,
     roughness: 0.95,
   });
   const concreteMat = new THREE.MeshStandardMaterial({
     map: concreteMaps.map,
-    normalMap: concreteMaps.normalMap,
     roughnessMap: concreteMaps.roughnessMap,
     roughness: 0.94,
   });
@@ -185,7 +177,7 @@ export function buildOfficeScene(
 
   // Drifting cold office dust motes
   const dust = createDustMotes({
-    count: 110,
+    count: 65,
     bounds: [15.5, 2.7, 11.5],
     center: [0, 1.5, 0],
     color: 0xa4bfd6,

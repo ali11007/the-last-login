@@ -49,13 +49,10 @@ export function buildServerScene(
     hemiGround: 0x0e1318,
     hemiIntensity: 0.44,
     keyColor: 0x90aec9,
-    keyIntensity: 1.6,
+    keyIntensity: 1.7,
     keyPosition: [0, 8, -2],
     keyTarget: [0, 0, 3],
     shadowBounds: 10,
-    rimColor: 0x3b8ca3,
-    rimIntensity: 0.45,
-    rimPosition: [-5, 4, 8],
   });
   root.add(lighting.group);
 
@@ -67,14 +64,13 @@ export function buildServerScene(
   const floorMat = new THREE.MeshStandardMaterial({
     map: floorMaps.map,
     normalMap: floorMaps.normalMap,
-    normalScale: new THREE.Vector2(1.05, 1.05),
+    normalScale: new THREE.Vector2(1.0, 1.0),
     roughnessMap: floorMaps.roughnessMap,
     roughness: 0.85,
     metalness: 0.72,
   });
   const concreteMat = new THREE.MeshStandardMaterial({
     map: concreteMaps.map,
-    normalMap: concreteMaps.normalMap,
     roughnessMap: concreteMaps.roughnessMap,
     roughness: 0.94,
   });
@@ -298,7 +294,7 @@ export function buildServerScene(
   root.add(mist.object);
 
   const motes = createDustMotes({
-    count: 130,
+    count: 75,
     bounds: [10.4, 3.1, 13.5],
     center: [0, 1.65, -0.5],
     color: 0x62d9eb,

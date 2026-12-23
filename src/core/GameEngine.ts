@@ -12,7 +12,7 @@ import { InputManager } from './InputManager';
 import { AssetLoader } from '../graphics/AssetLoader';
 import { CameraRig } from '../graphics/CameraRig';
 import { SceneManager } from '../graphics/SceneManager';
-import { PostProcessPipeline } from '../graphics/VisualEffects';
+import { AdaptiveRenderer, disposeSharedVFXTextures } from '../graphics/VisualEffects';
 import { PlayerController } from '../entities/PlayerController';
 import { InteractionSystem } from '../systems/InteractionSystem';
 import { PuzzleSystem } from '../systems/PuzzleSystem';
@@ -28,7 +28,7 @@ export class GameEngine {
   private input: InputManager;
   private assetLoader = new AssetLoader();
   private cameraRig: CameraRig;
-  private postProcess: PostProcessPipeline;
+  private adaptiveRenderer: AdaptiveRenderer;
   private player = new PlayerController();
   private sceneManager: SceneManager;
   private interaction = new InteractionSystem(this.bus);
@@ -52,10 +52,10 @@ export class GameEngine {
     this.renderer = new THREE.WebGLRenderer({
       canvas,
       antialias: true,
-      powerPreference: 'default',
+      powerPreference: 'high-performance',
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
-    this.renderer.setSize(window.innerWidth, window.innerHeight);
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
+    this.renderer.setSize(window.innerWidth, window.innerHeight, false);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.08;
@@ -86,8 +86,8 @@ export class GameEngine {
         this.cameraRig.snapToPlayer(this.player.getPosition(), scene.colliders);
         this.interaction.clear();
 
-        if (this.postProcess) {
-          this.postProcess.setBloom(scene.bloomStrength ?? 0.32, scene.bloomThreshold ?? 0.78, 0.42);
+        if (this.adaptiveRenderer) {
+          this.adaptiveRenderer.onSceneMounted(this.sceneManager.threeScene);
         }
 
         if (scene.id === 'scene_street') {
@@ -111,10 +111,8 @@ export class GameEngine {
       },
     });
 
-    this.postProcess = new PostProcessPipeline(
+    this.adaptiveRenderer = new AdaptiveRenderer(
       this.renderer,
-      this.sceneManager.threeScene,
-      this.cameraRig.camera,
       window.innerWidth,
       window.innerHeight,
     );
@@ -191,9 +189,6 @@ export class GameEngine {
         this.setMode('CHOICE');
       }
     });
-    this.bus.on('psych:vignette', (p) => {
-      this.postProcess.triggerPsychPulse(p.intensity, p.color);
-    });
     this.bus.on('elevator:update', (p) => {
       this.elevatorActive = p.active;
       this.cameraRig.setShake(p.active ? 0.012 : 0);
@@ -244,10 +239,8 @@ export class GameEngine {
   private handleResize = (): void => {
     const w = window.innerWidth;
     const h = window.innerHeight;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
-    this.renderer.setSize(w, h);
     this.cameraRig.resize(w, h);
-    this.postProcess.resize(w, h);
+    this.adaptiveRenderer.resize(w, h);
   };
 
   private setMode(next: GameMode): void {
@@ -371,7 +364,8 @@ export class GameEngine {
     if (this.disposed) return;
     this.rafId = requestAnimationFrame(this.loop);
 
-    const dt = Math.min((now - this.lastTime) / 1000, 0.05);
+    const rawMs = now - this.lastTime;
+    const dt = Math.min(rawMs / 1000, 0.05);
     this.lastTime = now;
     this.elapsed += dt;
 
@@ -452,7 +446,7 @@ export class GameEngine {
     }
 
     this.input.endFrame();
-    this.postProcess.render(dt, this.elapsed, this.state.psychLevel, this.sceneManager.threeScene, this.cameraRig.camera);
+    this.adaptiveRenderer.render(rawMs, this.sceneManager.threeScene, this.cameraRig.camera);
   };
 
   dispose(): void {
@@ -463,7 +457,8 @@ export class GameEngine {
     this.renderer.domElement.removeEventListener('mousedown', this.handleCanvasClick);
     this.input.dispose();
     this.sceneManager.disposeCurrent();
-    this.postProcess.dispose();
+    this.adaptiveRenderer.dispose();
+    disposeSharedVFXTextures();
     this.assetLoader.disposeAll();
     this.renderer.dispose();
   }

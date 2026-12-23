@@ -161,13 +161,10 @@ export function buildStreetScene(
     hemiGround: 0x151313,
     hemiIntensity: 0.45,
     keyColor: 0x5d7ba3,
-    keyIntensity: 1.45,
+    keyIntensity: 1.5,
     keyPosition: [-6, 14, -8],
     keyTarget: [2, 0, 1],
     shadowBounds: 18,
-    rimColor: 0x8e5f34,
-    rimIntensity: 0.3,
-    rimPosition: [12, 4, 6],
   });
   root.add(lighting.group);
 
@@ -180,15 +177,13 @@ export function buildStreetScene(
   const asphaltMat = new THREE.MeshStandardMaterial({
     map: asphaltMaps.map,
     normalMap: asphaltMaps.normalMap,
-    normalScale: new THREE.Vector2(1.0, 1.0),
+    normalScale: new THREE.Vector2(0.95, 0.95),
     roughnessMap: asphaltMaps.roughnessMap,
     roughness: 0.92,
     metalness: 0.24,
   });
   const sidewalkMat = new THREE.MeshStandardMaterial({
     map: sidewalkMaps.map,
-    normalMap: sidewalkMaps.normalMap,
-    normalScale: new THREE.Vector2(0.9, 0.9),
     roughnessMap: sidewalkMaps.roughnessMap,
     roughness: 0.92,
     metalness: 0.1,
@@ -196,13 +191,12 @@ export function buildStreetScene(
   const brickMat = new THREE.MeshStandardMaterial({
     map: brickMaps.map,
     normalMap: brickMaps.normalMap,
-    normalScale: new THREE.Vector2(1.15, 1.15),
+    normalScale: new THREE.Vector2(1.0, 1.0),
     roughnessMap: brickMaps.roughnessMap,
     roughness: 0.96,
   });
   const concreteMat = new THREE.MeshStandardMaterial({
     map: concreteMaps.map,
-    normalMap: concreteMaps.normalMap,
     roughnessMap: concreteMaps.roughnessMap,
     roughness: 0.94,
   });
@@ -379,20 +373,19 @@ export function buildStreetScene(
   alleyCone.position.set(-3.0, 3.7, 8.2);
   root.add(alleyCone);
 
-  // Night drizzle rain streaks + puddle ripples + drifting alley/street mist wisps
+  // Night drizzle rain streaks (GPU-animated) + puddle ripples + drifting alley/street mist wisps
   const rain = createRainSystem({
-    count: 420,
+    count: 260,
     bounds: [32, 9.5, 13],
     center: [0, 4.5, 0.5],
     color: 0x8fb0cf,
-    opacity: 0.22,
+    opacity: 0.24,
   });
   root.add(rain.object);
 
   const ripples = createPuddleRipples([
     [-8.2, -1.6], [-5.4, 0.8], [-2.1, -0.7], [0.4, 1.7],
-    [2.8, -1.2], [5.1, 0.9], [7.6, -1.8], [9.8, 0.6],
-    [-3.0, 6.8], [-3.4, 8.9],
+    [2.8, -1.2], [7.6, -1.8], [-3.0, 6.8],
   ]);
   root.add(ripples.object);
 

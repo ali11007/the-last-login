@@ -659,9 +659,21 @@ function createNormalMapFromHeight(
   repeatX: number,
   repeatY: number,
 ): THREE.CanvasTexture {
-  const w = heightCanvas.width;
-  const h = heightCanvas.height;
-  const srcCtx = heightCanvas.getContext('2d');
+  // Downsample large height canvases to 128x128 for 4x faster Sobel generation on mount
+  const maxDim = 128;
+  let w = heightCanvas.width;
+  let h = heightCanvas.height;
+  let srcCanvas = heightCanvas;
+  if (w > maxDim || h > maxDim) {
+    const scale = maxDim / Math.max(w, h);
+    w = Math.max(16, Math.round(w * scale));
+    h = Math.max(16, Math.round(h * scale));
+    const [tmp, tctx] = makeCanvas(w, h);
+    tctx.drawImage(heightCanvas, 0, 0, w, h);
+    srcCanvas = tmp;
+  }
+
+  const srcCtx = srcCanvas.getContext('2d');
   if (!srcCtx) throw new Error('Could not read height canvas context');
   const src = srcCtx.getImageData(0, 0, w, h).data;
 
@@ -956,16 +968,16 @@ export function createAsphaltMaps(rx = 7, ry = 2): PBRMapSet {
     hctx.restore();
   }
 
-  // Fine asphalt grit (only adds micro texture outside flat puddles)
-  for (let i = 0; i < 14000; i++) {
+  // Fine asphalt grit (fast pass, only adds micro texture outside flat puddles)
+  for (let i = 0; i < 4200; i++) {
     const x = rng() * 512;
     const y = rng() * 512;
     const shade = 20 + Math.floor(rng() * 42);
     ctx.fillStyle = `rgb(${shade},${shade + 2},${shade + 6})`;
-    ctx.fillRect(x, y, 2, 2);
+    ctx.fillRect(x, y, 2.5, 2.5);
     const hv = 85 + Math.floor(rng() * 88);
-    hctx.fillStyle = `rgba(${hv},${hv},${hv},0.32)`;
-    hctx.fillRect(x * 0.5, y * 0.5, 1.5, 1.5);
+    hctx.fillStyle = `rgba(${hv},${hv},${hv},0.35)`;
+    hctx.fillRect(x * 0.5, y * 0.5, 2, 2);
   }
 
   // Faded double-yellow divider
@@ -1114,15 +1126,15 @@ export function createCarpetMaps(rx = 7, ry = 5): PBRMapSet {
   ctx.strokeRect(1, 1, 254, 254);
   ctx.strokeRect(256, 256, 254, 254);
 
-  for (let i = 0; i < 15000; i++) {
+  for (let i = 0; i < 4200; i++) {
     const x = rng() * 512;
     const y = rng() * 512;
     const s = rng() > 0.5 ? 64 : 24;
-    ctx.fillStyle = `rgba(${s},${s + 4},${s + 9},0.22)`;
-    ctx.fillRect(x, y, 2, 2);
+    ctx.fillStyle = `rgba(${s},${s + 4},${s + 9},0.24)`;
+    ctx.fillRect(x, y, 3, 3);
     const hv = rng() > 0.5 ? 165 : 95;
     hctx.fillStyle = `rgba(${hv},${hv},${hv},0.35)`;
-    hctx.fillRect(x * 0.5, y * 0.5, 1.5, 1.5);
+    hctx.fillRect(x * 0.5, y * 0.5, 2, 2);
   }
 
   return {

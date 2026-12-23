@@ -57,24 +57,19 @@ export function buildApartmentScene(
     hemiGround: 0x1d1612,
     hemiIntensity: 0.45,
     keyColor: 0x769ec9,
-    keyIntensity: 1.95,
+    keyIntensity: 2.0,
     keyPosition: [-2.4, 3.6, -7.2],
     keyTarget: [0.8, 0.2, 1.2],
     shadowBounds: 7.5,
-    rimColor: 0x3b6380,
-    rimIntensity: 0.45,
-    rimPosition: [4.5, 2.8, 5.2],
   });
   root.add(lighting.group);
 
-  // PBR Materials with paired normal & roughness maps
+  // PBR Materials (normalMap focused on hero hardwood floor for low fragment cost)
   const plasterMaps = createPlasterMaps(3, 1);
   const woodMaps = createWoodFloorMaps(4, 3);
   const concreteMaps = createConcreteMaps(2, 2);
   const wallMat = new THREE.MeshStandardMaterial({
     map: plasterMaps.map,
-    normalMap: plasterMaps.normalMap,
-    normalScale: new THREE.Vector2(0.85, 0.85),
     roughnessMap: plasterMaps.roughnessMap,
     roughness: 0.95,
     metalness: 0.02,
@@ -82,7 +77,7 @@ export function buildApartmentScene(
   const floorMat = new THREE.MeshStandardMaterial({
     map: woodMaps.map,
     normalMap: woodMaps.normalMap,
-    normalScale: new THREE.Vector2(0.95, 0.95),
+    normalScale: new THREE.Vector2(0.9, 0.9),
     roughnessMap: woodMaps.roughnessMap,
     roughness: 0.88,
     metalness: 0.06,
@@ -90,7 +85,6 @@ export function buildApartmentScene(
   const ceilMat = new THREE.MeshStandardMaterial({ color: 0x262b33, roughness: 0.96 });
   const stairMat = new THREE.MeshStandardMaterial({
     map: concreteMaps.map,
-    normalMap: concreteMaps.normalMap,
     roughnessMap: concreteMaps.roughnessMap,
     roughness: 0.95,
   });
@@ -240,7 +234,7 @@ export function buildApartmentScene(
 
   // Drifting moonlit dust motes across the apartment volume
   const dust = createDustMotes({
-    count: 95,
+    count: 60,
     bounds: [7.6, 2.7, 5.8],
     center: [-0.4, 1.45, -0.5],
     color: 0x99bce0,
